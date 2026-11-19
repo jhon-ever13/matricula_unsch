@@ -1,0 +1,58 @@
+name: CI/CD Matricula UNSCH
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Reset and verify SQLite D1 schema + seed
+        run: npm run db:reset
+
+      - name: Run unit & integration tests (Node native runner)
+        run: npm test
+
+      - name: Install dependencies & build frontend/API
+        run: |
+          npm install
+          npm run build
+
+  deploy-cloudflare:
+    needs: quality-and-tests
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_CLOUDFLARE_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install & Build
+        run: |
+          npm install
+          npm run build
+
+      - name: Apply D1 remote migrations & deploy Worker + Static Assets
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: apps/api
+          command: |
+            d1 migrations apply matricula-unsch-db --remote
+            deploy

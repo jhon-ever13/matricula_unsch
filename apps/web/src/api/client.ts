@@ -1,0 +1,202 @@
+import type {
+  AdminOverview,
+  EnrollmentReceipt,
+  OfferingCourse,
+  OfferingSection,
+  PaymentRecord,
+  PaymentStatus,
+  StudentProfile,
+  UserSession,
+  ValidationResult,
+} from '../shared.ts';
+
+const TOKEN_STORAGE_KEY = 'unsch_auth_token';
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details?: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (!headers.has('Content-Type') && init.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const res = await fetch(path, { ...init, headers });
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      typeof json.code === 'string' ? json.code : 'ERROR_API',
+      typeof json.message === 'string' ? json.message : 'Error al procesar solicitud.',
+      json.details,
+    );
+  }
+  return json as T;
+}
+
+export const apiClient = {
+  getPortalPublic: () =>
+    requestJson<{
+      ok: true;
+      data: {
+        periodo: { codigo: string; nombre: string; fase: string; estado: string };
+        estadisticas: { totalCursos: number; totalSecciones: number; vacantesDisponibles: number };
+      };
+    }>('/api/public/portal'),
+
+  login: (identifier: string, password: string) =>
+    requestJson<{
+      ok: true;
+      token: string;
+      user: UserSession;
+      profile: StudentProfile | null;
+    }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password }),
+    }),
+
+  getMe: () =>
+    requestJson<{
+      ok: true;
+      user: UserSession;
+      profile: StudentProfile | null;
+      payment: PaymentRecord | null;
+      receipt: EnrollmentReceipt | null;
+    }>('/api/auth/me'),
+
+  getOfferings: () =>
+    requestJson<{
+      ok: true;
+      data: {
+        periodo: { id: number; codigo: string; nombre: string; fase: string };
+        courses: OfferingCourse[];
+        sections: OfferingSection[];
+      };
+    }>('/api/offerings'),
+
+  getMyPayment: () => requestJson<{ ok: true; payment: PaymentRecord }>('/api/payments/my-status'),
+
+  simulatePayment: (estado: PaymentStatus, pasarela?: string) =>
+    requestJson<{ ok: true; payment: PaymentRecord }>('/api/payments/simulate', {
+      method: 'POST',
+      body: JSON.stringify({ estado, pasarela }),
+    }),
+
+  validateEnrollment: (seccionIds: number[]) =>
+    requestJson<{ ok: true; validation: ValidationResult }>('/api/enrollments/validate', {
+      method: 'POST',
+      body: JSON.stringify({ seccionIds }),
+    }),
+
+  confirmEnrollment: (seccionIds: number[], idempotencyKey: string) =>
+    requestJson<{ ok: true; idempotentReplay: boolean; receipt: EnrollmentReceipt }>(
+      '/api/enrollments/confirm',
+      {
+        method: 'POST',
+        body: JSON.stringify({ seccionIds, idempotencyKey }),
+      },
+    ),
+
+  getMyReceipt: () =>
+    requestJson<{ ok: true; receipt: EnrollmentReceipt }>('/api/enrollments/my-receipt'),
+
+  getAdminOverview: (filters?: {
+    facultadId?: number | null;
+    escuelaId?: number | null;
+    planId?: number | null;
+    serie?: number | null;
+  }) => {
+    const params = new URLSearchParams();
+    if (filters?.facultadId) params.set('facultadId', String(filters.facultadId));
+    if (filters?.escuelaId) params.set('escuelaId', String(filters.escuelaId));
+    if (filters?.planId !== undefined && filters.planId !== null) {
+      params.set('planId', String(filters.planId));
+    }
+    if (filters?.serie) params.set('serie', String(filters.serie));
+    const qs = params.toString();
+    return requestJson<{ ok: true; data: AdminOverview }>(
+      `/api/admin/overview${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createCourse: (payload: {
+    codigo: string;
+    nombre: string;
+    creditos: number;
+    serie?: number;
+    paridadSemestre?: 'IMPAR' | 'PAR';
+    ciclo?: number;
+    planId?: number;
+    tipo: 'OBLIGATORIO' | 'ELECTIVO';
+    horasTeoria: number;
+    horasPractica: number;
+    horasLaboratorio: number;
+  }) =>
+    requestJson<{ ok: true; cursoId: number }>('/api/admin/courses', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createSection: (payload: {
+    cursoId: number;
+    escuelaId?: number;
+    codigoSeccion: string;
+    docente: string;
+    aula: string;
+    capacidadMaxima: number;
+    horarios: Array<{
+      diaSemana: string;
+      horaInicio: string;
+      horaFin: string;
+      tipoSesion: string;
+      aulaDetalle: string;
+    }>;
+  }) =>
+    requestJson<{ ok: true; seccionId: number }>('/api/admin/sections', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateSectionCapacity: (seccionId: number, capacidadMaxima: number) =>
+    requestJson<{ ok: true }>(`/api/admin/sections/${seccionId}/capacity`, {
+      method: 'PATCH',
+      body: JSON.stringify({ capacidadMaxima }),
+    }),
+
+  updatePaymentAdmin: (paymentId: number, estado: PaymentStatus) =>
+    requestJson<{ ok: true }>(`/api/admin/payments/${paymentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ estado }),
+    }),
+};

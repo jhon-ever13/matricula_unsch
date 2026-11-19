@@ -1,0 +1,21 @@
+{
+  "name": "@unsch/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/node-server.ts",
+    "start": "node src/node-server.ts",
+    "dev:cf": "wrangler dev --local --port 8787",
+    "deploy:cf": "wrangler deploy",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@unsch/shared": "*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250214.0",
+    "wrangler": "^3.114.0"
+  }
+}

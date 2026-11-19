@@ -1,0 +1,26 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+!apps/web/dist/
+.wrangler/
+
+# Local databases
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+database/*.sqlite*
+
+# Environment & secrets
+.env
+.env.local
+.dev.vars
+
+# Test artifacts & reports
+playwright-report/
+test-results/
+coverage/
+docs/test-results/*.raw.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db

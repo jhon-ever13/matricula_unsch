@@ -1,0 +1,28 @@
+{
+  "name": "matricula-unsch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Prototipo funcional del Sistema de Matricula UNSCH (SDD + Local-First + Cloudflare Ready)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "db:generate-seed": "node scripts/generate-curriculos-seed.mjs",
+    "db:reset": "node scripts/db-reset.mjs",
+    "dev:quick": "node apps/api/src/node-server.ts",
+    "dev": "concurrently -n API,WEB -c magenta,cyan \"npm run dev -w @unsch/api\" \"npm run dev -w @unsch/web\"",
+    "build": "npm run typecheck && npm run build -w @unsch/web && npm run build -w @unsch/api",
+    "typecheck": "npm run typecheck -w @unsch/shared && npm run typecheck -w @unsch/api && npm run typecheck -w @unsch/web",
+    "test": "node --test tests/unit/academic-rules.test.ts tests/integration/api-enrollment.test.ts",
+    "test:e2e": "playwright test",
+    "test:load": "node scripts/run-load-test.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.1",
+    "@types/node": "^22.13.1",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}

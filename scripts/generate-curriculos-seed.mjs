@@ -1,0 +1,646 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const rootDir = resolve(__dirname, '..');
+
+const SOURCE_MD = resolve(rootDir, 'planes_estudio_unsch_por_series.md');
+const TARGET_SQL = resolve(rootDir, 'database/seed/0002_seed_estructura_unsch.sql');
+
+// Facultades 3..9 (1=FIMGC y 2=FCEAC ya están en 0001_seed_unsch.sql)
+const FACULTADES_EXTRA = [
+  { id: 3, codigo: 'FCA', nombre: 'Facultad de Ciencias Agrarias' },
+  { id: 4, codigo: 'FCB', nombre: 'Facultad de Ciencias Biológicas' },
+  { id: 5, codigo: 'FCE', nombre: 'Facultad de Ciencias de la Educación' },
+  { id: 6, codigo: 'FCS', nombre: 'Facultad de Ciencias de la Salud' },
+  { id: 7, codigo: 'FCSOC', nombre: 'Facultad de Ciencias Sociales' },
+  { id: 8, codigo: 'FDCP', nombre: 'Facultad de Derecho y Ciencias Políticas' },
+  { id: 9, codigo: 'FIQM', nombre: 'Facultad de Ingeniería Química y Metalurgia' },
+];
+
+// Escuelas 3..31 con duracion_anios y serie_maxima reales segun planes_estudio_unsch_por_series.md
+// (1=EPIS y 2=EPAE ya están en 0001_seed_unsch.sql con 5 anos / serie 500)
+const ESCUELAS_EXTRA = [
+  // FIMGC (1)
+  { id: 3, facId: 1, codigo: 'EPIM', nombre: 'Escuela Profesional de Ingeniería de Minas', prefijo: 'MI', anios: 5, maxSerie: 500 },
+  { id: 4, facId: 1, codigo: 'EPIC', nombre: 'Escuela Profesional de Ingeniería Civil', prefijo: 'IC', anios: 5, maxSerie: 500 },
+  { id: 5, facId: 1, codigo: 'EPCFM', nombre: 'Escuela Profesional de Ciencias Físico-Matemáticas', prefijo: 'FM', anios: 5, maxSerie: 500 },
+  { id: 6, facId: 1, codigo: 'EPARQ', nombre: 'Escuela Profesional de Arquitectura', prefijo: 'AR', anios: 5, maxSerie: 500 },
+  // FCEAC (2)
+  { id: 7, facId: 2, codigo: 'EPCA', nombre: 'Escuela Profesional de Contabilidad y Auditoría', prefijo: 'CO', anios: 5, maxSerie: 500 },
+  { id: 8, facId: 2, codigo: 'EPEC', nombre: 'Escuela Profesional de Economía', prefijo: 'EC', anios: 5, maxSerie: 500 },
+  // FCA (3)
+  { id: 9, facId: 3, codigo: 'EPAG', nombre: 'Escuela Profesional de Agronomía', prefijo: 'AG', anios: 5, maxSerie: 500 },
+  { id: 10, facId: 3, codigo: 'EPIA', nombre: 'Escuela Profesional de Ingeniería Agrícola', prefijo: 'IA', anios: 5, maxSerie: 500 },
+  { id: 11, facId: 3, codigo: 'EPMV', nombre: 'Escuela Profesional de Medicina Veterinaria', prefijo: 'MV', anios: 6, maxSerie: 600 },
+  { id: 12, facId: 3, codigo: 'EPIAF', nombre: 'Escuela Profesional de Ingeniería Agroforestal', prefijo: 'AF', anios: 5, maxSerie: 500 },
+  // FCB (4)
+  { id: 13, facId: 4, codigo: 'EPBI', nombre: 'Escuela Profesional de Biología', prefijo: 'BI', anios: 5, maxSerie: 500 },
+  // FCE (5)
+  { id: 14, facId: 5, codigo: 'EPEI', nombre: 'Escuela Profesional de Educación Inicial', prefijo: 'EI', anios: 5, maxSerie: 500 },
+  { id: 15, facId: 5, codigo: 'EPEP', nombre: 'Escuela Profesional de Educación Primaria', prefijo: 'EP', anios: 5, maxSerie: 500 },
+  { id: 16, facId: 5, codigo: 'EPES', nombre: 'Escuela Profesional de Educación Secundaria', prefijo: 'ES', anios: 5, maxSerie: 500 },
+  { id: 17, facId: 5, codigo: 'EPEF', nombre: 'Escuela Profesional de Educación Física', prefijo: 'EF', anios: 5, maxSerie: 500 },
+  // FCS (6)
+  { id: 18, facId: 6, codigo: 'EPOB', nombre: 'Escuela Profesional de Obstetricia', prefijo: 'OB', anios: 6, maxSerie: 600 },
+  { id: 19, facId: 6, codigo: 'EPEN', nombre: 'Escuela Profesional de Enfermería', prefijo: 'EN', anios: 5, maxSerie: 500 },
+  { id: 20, facId: 6, codigo: 'EPFB', nombre: 'Escuela Profesional de Farmacia y Bioquímica', prefijo: 'FB', anios: 6, maxSerie: 600 },
+  { id: 21, facId: 6, codigo: 'EPMH', nombre: 'Escuela Profesional de Medicina Humana', prefijo: 'MH', anios: 7, maxSerie: 700 },
+  { id: 22, facId: 6, codigo: 'EPPS', nombre: 'Escuela Profesional de Psicología', prefijo: 'PS', anios: 5, maxSerie: 500 },
+  // FCSOC (7)
+  { id: 23, facId: 7, codigo: 'EPAS', nombre: 'Escuela Profesional de Antropología Social', prefijo: 'AS', anios: 5, maxSerie: 500 },
+  { id: 24, facId: 7, codigo: 'EPAH', nombre: 'Escuela Profesional de Arqueología e Historia', prefijo: 'AH', anios: 5, maxSerie: 500 },
+  { id: 25, facId: 7, codigo: 'EPTS', nombre: 'Escuela Profesional de Trabajo Social', prefijo: 'TS', anios: 5, maxSerie: 500 },
+  { id: 26, facId: 7, codigo: 'EPCC', nombre: 'Escuela Profesional de Ciencias de la Comunicación', prefijo: 'CC', anios: 5, maxSerie: 500 },
+  // FDCP (8)
+  { id: 27, facId: 8, codigo: 'EPDE', nombre: 'Escuela Profesional de Derecho', prefijo: 'DE', anios: 6, maxSerie: 600 },
+  // FIQM (9)
+  { id: 28, facId: 9, codigo: 'EPIQ', nombre: 'Escuela Profesional de Ingeniería Química', prefijo: 'IQ', anios: 5, maxSerie: 500 },
+  { id: 29, facId: 9, codigo: 'EPIIA', nombre: 'Escuela Profesional de Ingeniería en Industrias Alimentarias', prefijo: 'II', anios: 5, maxSerie: 500 },
+  { id: 30, facId: 9, codigo: 'EPIAI', nombre: 'Escuela Profesional de Ingeniería Agroindustrial', prefijo: 'AI', anios: 5, maxSerie: 500 },
+  { id: 31, facId: 9, codigo: 'EPIAM', nombre: 'Escuela Profesional de Ingeniería Ambiental', prefijo: 'AM', anios: 5, maxSerie: 500 },
+];
+
+// Mapeo exacto de los 39 encabezados `### N.` del markdown oficial
+const PLAN_MAPPING = {
+  1:  { escId: 28, escCod: 'EPIQ',  progId: 28, progCod: 'P-EPIQ',      progNom: 'Ingeniería Química', grado: 'Ingeniero Químico', planId: 28, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  2:  { escId: 29, escCod: 'EPIIA', progId: 29, progCod: 'P-EPIIA',     progNom: 'Ingeniería en Industrias Alimentarias', grado: 'Ingeniero en Industrias Alimentarias', planId: 29, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  3:  { escId: 30, escCod: 'EPIAI', progId: 30, progCod: 'P-EPIAI',     progNom: 'Ingeniería Agroindustrial', grado: 'Ingeniero Agroindustrial', planId: 30, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  4:  { escId: 31, escCod: 'EPIAM', progId: 31, progCod: 'P-EPIAM',     progNom: 'Ingeniería Ambiental', grado: 'Ingeniero Ambiental', planId: 31, planCod: '2026', anio: 2026, maxSerie: 500, seeded: false },
+  5:  { escId: 25, escCod: 'EPTS',  progId: 25, progCod: 'P-EPTS',      progNom: 'Trabajo Social', grado: 'Licenciado en Trabajo Social', planId: 25, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  6:  { escId: 23, escCod: 'EPAS',  progId: 23, progCod: 'P-EPAS',      progNom: 'Antropología Social', grado: 'Licenciado en Antropología Social', planId: 23, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  7:  { escId: 26, escCod: 'EPCC',  progId: 26, progCod: 'P-EPCC',      progNom: 'Ciencias de la Comunicación', grado: 'Licenciado en Ciencias de la Comunicación', planId: 26, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  8:  { escId: 24, escCod: 'EPAH',  progId: 24, progCod: 'P-EPAH-ARQ',  progNom: 'Arqueología e Historia (Arqueología)', grado: 'Licenciado en Arqueología', planId: 24, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  9:  { escId: 24, escCod: 'EPAH',  progId: 32, progCod: 'P-EPAH-HIS',  progNom: 'Arqueología e Historia (Historia)', grado: 'Licenciado en Historia', planId: 32, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  10: { escId: 3,  escCod: 'EPIM',  progId: 3,  progCod: 'P-EPIM',      progNom: 'Ingeniería de Minas', grado: 'Ingeniero de Minas', planId: 3, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  11: { escId: 4,  escCod: 'EPIC',  progId: 4,  progCod: 'P-EPIC',      progNom: 'Ingeniería Civil', grado: 'Ingeniero Civil', planId: 4, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  12: { escId: 1,  escCod: 'EPIS',  progId: 1,  progCod: 'P-EPIS',      progNom: 'Ingeniería de Sistemas', grado: 'Ingeniero de Sistemas', planId: 1, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: true },
+  13: { escId: 6,  escCod: 'EPARQ', progId: 6,  progCod: 'P-EPARQ',     progNom: 'Arquitectura', grado: 'Arquitecto', planId: 6, planCod: '2026', anio: 2026, maxSerie: 500, seeded: false },
+  14: { escId: 5,  escCod: 'EPCFM', progId: 5,  progCod: 'P-EPCFM-FIS', progNom: 'Ciencias Físico-Matemáticas (Física)', grado: 'Licenciado en Física', planId: 5, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  15: { escId: 5,  escCod: 'EPCFM', progId: 33, progCod: 'P-EPCFM-MAT', progNom: 'Ciencias Físico-Matemáticas (Matemática)', grado: 'Licenciado en Matemática', planId: 33, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  16: { escId: 5,  escCod: 'EPCFM', progId: 34, progCod: 'P-EPCFM-EST', progNom: 'Ciencias Físico-Matemáticas (Estadística)', grado: 'Licenciado en Estadística', planId: 34, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  17: { escId: 13, escCod: 'EPBI',  progId: 13, progCod: 'P-EPBI-MIC',  progNom: 'Biología (Microbiología)', grado: 'Biólogo Microbiólogo', planId: 13, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  18: { escId: 13, escCod: 'EPBI',  progId: 35, progCod: 'P-EPBI-BIO',  progNom: 'Biología (Biotecnología)', grado: 'Biólogo Biotecnólogo', planId: 35, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  19: { escId: 13, escCod: 'EPBI',  progId: 36, progCod: 'P-EPBI-ECO',  progNom: 'Biología (Ecología y Recursos Naturales)', grado: 'Biólogo Ecólogo', planId: 36, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  20: { escId: 14, escCod: 'EPEI',  progId: 14, progCod: 'P-EPEI',      progNom: 'Educación Inicial', grado: 'Licenciado en Educación Inicial', planId: 14, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  21: { escId: 15, escCod: 'EPEP',  progId: 15, progCod: 'P-EPEP',      progNom: 'Educación Primaria', grado: 'Licenciado en Educación Primaria', planId: 15, planCod: '2018', anio: 2018, maxSerie: 500, seeded: false },
+  22: { escId: 16, escCod: 'EPES',  progId: 16, progCod: 'P-EPES-LEL',  progNom: 'Educación Secundaria (Lengua Española y Literatura)', grado: 'Licenciado en Educación Secundaria', planId: 16, planCod: '2018', anio: 2018, maxSerie: 500, seeded: false },
+  23: { escId: 16, escCod: 'EPES',  progId: 37, progCod: 'P-EPES-MFI',  progNom: 'Educación Secundaria (Matemática, Física e Informática)', grado: 'Licenciado en Educación Secundaria', planId: 37, planCod: '2018', anio: 2018, maxSerie: 500, seeded: false },
+  24: { escId: 16, escCod: 'EPES',  progId: 38, progCod: 'P-EPES-ILE',  progNom: 'Educación Secundaria (Inglés y Lengua Española)', grado: 'Licenciado en Educación Secundaria', planId: 38, planCod: '2018', anio: 2018, maxSerie: 500, seeded: false },
+  25: { escId: 16, escCod: 'EPES',  progId: 39, progCod: 'P-EPES-CSF',  progNom: 'Educación Secundaria (Ciencias Sociales y Filosofía)', grado: 'Licenciado en Educación Secundaria', planId: 39, planCod: '2018', anio: 2018, maxSerie: 500, seeded: false },
+  26: { escId: 17, escCod: 'EPEF',  progId: 17, progCod: 'P-EPEF',      progNom: 'Educación Física', grado: 'Licenciado en Educación Física', planId: 17, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  27: { escId: 9,  escCod: 'EPAG',  progId: 9,  progCod: 'P-EPAG',      progNom: 'Agronomía', grado: 'Ingeniero Agrónomo', planId: 9, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  28: { escId: 10, escCod: 'EPIA',  progId: 10, progCod: 'P-EPIA',      progNom: 'Ingeniería Agrícola', grado: 'Ingeniero Agrícola', planId: 10, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  29: { escId: 11, escCod: 'EPMV',  progId: 11, progCod: 'P-EPMV',      progNom: 'Medicina Veterinaria', grado: 'Médico Veterinario', planId: 11, planCod: '2018-R', anio: 2018, maxSerie: 600, seeded: false },
+  30: { escId: 12, escCod: 'EPIAF', progId: 12, progCod: 'P-EPIAF',     progNom: 'Ingeniería Agroforestal', grado: 'Ingeniero Agroforestal', planId: 12, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  31: { escId: 27, escCod: 'EPDE',  progId: 27, progCod: 'P-EPDE',      progNom: 'Derecho', grado: 'Abogado', planId: 27, planCod: '2018', anio: 2018, maxSerie: 600, seeded: false },
+  32: { escId: 18, escCod: 'EPOB',  progId: 18, progCod: 'P-EPOB',      progNom: 'Obstetricia', grado: 'Obstetra', planId: 18, planCod: '2018-R', anio: 2018, maxSerie: 600, seeded: false },
+  33: { escId: 19, escCod: 'EPEN',  progId: 19, progCod: 'P-EPEN',      progNom: 'Enfermería', grado: 'Licenciado en Enfermería', planId: 19, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  34: { escId: 20, escCod: 'EPFB',  progId: 20, progCod: 'P-EPFB',      progNom: 'Farmacia y Bioquímica', grado: 'Químico Farmacéutico', planId: 20, planCod: '2018-R', anio: 2018, maxSerie: 600, seeded: false },
+  35: { escId: 21, escCod: 'EPMH',  progId: 21, progCod: 'P-EPMH',      progNom: 'Medicina Humana', grado: 'Médico Cirujano', planId: 21, planCod: '2018-R', anio: 2018, maxSerie: 700, regCreds: 24, excCreds: 28, seeded: false },
+  36: { escId: 22, escCod: 'EPPS',  progId: 22, progCod: 'P-EPPS',      progNom: 'Psicología', grado: 'Psicólogo', planId: 22, planCod: '2026', anio: 2026, maxSerie: 500, seeded: false },
+  37: { escId: 2,  escCod: 'EPAE',  progId: 2,  progCod: 'P-EPAE',      progNom: 'Administración de Empresas', grado: 'Licenciado en Administración', planId: 2, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: true },
+  38: { escId: 7,  escCod: 'EPCA',  progId: 7,  progCod: 'P-EPCA',      progNom: 'Contabilidad y Auditoría', grado: 'Contador Público', planId: 7, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+  39: { escId: 8,  escCod: 'EPEC',  progId: 8,  progCod: 'P-EPEC',      progNom: 'Economía', grado: 'Economista', planId: 8, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
+};
+
+// Cursos base ya existentes en 0001_seed_unsch.sql (IDs 1..14)
+const PRE_EXISTING_COURSES = [
+  { id: 1, codigo: 'IS-301' },
+  { id: 2, codigo: 'IS-302' },
+  { id: 3, codigo: 'IS-303' },
+  { id: 4, codigo: 'IS-341' },
+  { id: 5, codigo: 'IS-401' },
+  { id: 6, codigo: 'IS-402' },
+  { id: 7, codigo: 'IS-403' },
+  { id: 8, codigo: 'IS-404' },
+  { id: 9, codigo: 'IS-405' },
+  { id: 10, codigo: 'IS-406' },
+  { id: 11, codigo: 'IS-407' },
+  { id: 12, codigo: 'IS-408' },
+  { id: 13, codigo: 'AD-201' },
+  { id: 14, codigo: 'AD-202' },
+];
+
+const SCHOOL_METADATA = new Map([
+  [1, { id: 1, facId: 1, codigo: 'EPIS', nombre: 'Escuela Profesional de Ingeniería de Sistemas', prefijo: 'IS', anios: 5, maxSerie: 500 }],
+  [2, { id: 2, facId: 2, codigo: 'EPAE', nombre: 'Escuela Profesional de Administración de Empresas', prefijo: 'AD', anios: 5, maxSerie: 500 }],
+  ...ESCUELAS_EXTRA.map((e) => [e.id, e]),
+]);
+
+function sqlStr(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function seriesToCycle(serie, paridad) {
+  return (serie / 100 - 1) * 2 + (paridad === 'IMPAR' ? 1 : 2);
+}
+
+function normalizeCourseCode(rawCode, planNumber, name, itemIdx) {
+  const c = rawCode.trim().toUpperCase();
+  if (c === 'ELECTIVO' || c === 'ELECTIVA') return null;
+
+  if (c === 'PS-561*') return 'PS-561E';
+  if (c === 'IEN') return 'AI-IEN';
+  if (c === 'PP1') return 'AI-PP1';
+  if (c === 'PP2') return 'AI-PP2';
+  if (c === 'AEA') return 'AI-AEA';
+  if (c === 'RSU') return 'MI-RSU';
+  if (c === 'PPP') return 'MI-PPP';
+  if (c === 'AEIA') return 'IA-AEI';
+  if (c === 'INBQ') return 'IA-INQ';
+  if (c === 'IDIOMA') return 'EF-ID2';
+  if (c === 'IN-382/QE-382') return 'EF-ID1';
+  if (c === 'IN-482/QE-482') return 'EF-ID3';
+  if (c === 'IN-582/QE-582') return 'EF-ID4';
+  if (c === 'IN-281/QE-281') return 'MV-ID1';
+  if (c === 'IN-380/QE-380') return 'MV-ID2';
+
+  if (c === 'S/S') {
+    const lower = name.toLowerCase();
+    if (planNumber === 7) return lower.includes('servicio') ? 'CC-SSU' : 'CC-PPP';
+    if (planNumber === 12) return lower.includes('servicio') ? 'IS-SSU' : 'IS-PPP';
+    return `SS-${planNumber}-${itemIdx}`;
+  }
+
+  const compactMatch = c.match(/^([A-Z]{2,4})(\d{3})$/);
+  if (compactMatch) {
+    return `${compactMatch[1]}-${compactMatch[2]}`;
+  }
+
+  return c;
+}
+
+function parseCredits(rawCredits) {
+  const c = rawCredits.trim().toUpperCase();
+  if (c === 'S/C' || c === 'REQ.') return 0;
+  const parsed = Number.parseFloat(c);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 24) {
+    throw new Error(`Créditos fuera de rango: "${rawCredits}"`);
+  }
+  return Math.round(parsed);
+}
+
+function inferCoursePlacement(blockHeader, rawName, normCode, maxSerie) {
+  const headerSerieMatch = blockHeader.match(/([1-7]00)/);
+  if (headerSerieMatch && !blockHeader.toLowerCase().includes('electiv')) {
+    const serie = Math.min(Number(headerSerieMatch[1]), maxSerie);
+    const paridad = /\b(par|-II)\b/i.test(blockHeader) ? 'PAR' : 'IMPAR';
+    const isElectivo = /\belectiv[oa]\b/i.test(rawName);
+    return {
+      serie,
+      paridad,
+      ciclo: seriesToCycle(serie, paridad),
+      tipo: isElectivo ? 'ELECTIVO' : 'OBLIGATORIO',
+    };
+  }
+
+  // Bloque de Electivos o Extracurriculares / Prácticas / Idiomas
+  const isElectiveBlock = blockHeader.toLowerCase().includes('electiv') || blockHeader.toLowerCase().includes('se elige');
+  const tipo = isElectiveBlock ? 'ELECTIVO' : 'OBLIGATORIO';
+
+  // Buscar pista explícita en el nombre del curso, por ej. (400-I), (500-II), (400 Par), (500 Impar), (VII), (Impar)
+  let serie = null;
+  let paridad = null;
+
+  const explicitSerieParidad = rawName.match(/\(([1-7]00)\s*[-\s]?(I|II|Impar|Par)\)/i);
+  if (explicitSerieParidad) {
+    serie = Number(explicitSerieParidad[1]);
+    paridad = /II|Par/i.test(explicitSerieParidad[2]) ? 'PAR' : 'IMPAR';
+  }
+
+  if (!serie) {
+    const romanParen = rawName.match(/\((?:[^()]*?[-–]\s*)?(VII|VIII|IX|X)\)/i);
+    if (romanParen) {
+      const roman = romanParen[1].toUpperCase();
+      if (roman === 'VII') { serie = 400; paridad = 'IMPAR'; }
+      else if (roman === 'VIII') { serie = 400; paridad = 'PAR'; }
+      else if (roman === 'IX') { serie = 500; paridad = 'IMPAR'; }
+      else if (roman === 'X') { serie = 500; paridad = 'PAR'; }
+    }
+  }
+
+  if (!paridad) {
+    const parOnly = rawName.match(/\((Impar|Par)\)/i);
+    if (parOnly) {
+      paridad = /Par/i.test(parOnly[1]) ? 'PAR' : 'IMPAR';
+    }
+  }
+
+  // Inferir desde el código normalizado (ej. IQ-487, PV-831, IA-842, EF-485, etc.)
+  const digitsMatch = normCode.match(/(\d{3})[A-Z]?$/);
+  if (digitsMatch) {
+    const digits = digitsMatch[1];
+    const d1 = Number(digits[0]);
+    const d2 = Number(digits[1]);
+    const lastDigit = Number(digits[2]);
+
+    if (!serie) {
+      if (d1 >= 1 && d1 <= 7) {
+        serie = d1 * 100;
+      } else if (d1 === 8) {
+        if (d2 >= 3 && d2 <= 5) {
+          // Ej: AI-842 -> serie 400, AI-851 -> serie 500, PV-831 -> 500
+          serie = d2 === 4 ? 400 : 500;
+        } else {
+          serie = maxSerie >= 600 && rawName.toLowerCase().includes('600') ? 600 : 500;
+        }
+      }
+    }
+    if (!paridad) {
+      paridad = lastDigit % 2 === 0 ? 'PAR' : 'IMPAR';
+    }
+  }
+
+  if (!serie) {
+    serie = blockHeader.includes('500') ? 500 : maxSerie >= 500 ? 500 : 100;
+  }
+  if (serie > maxSerie) {
+    serie = maxSerie;
+  }
+  if (!paridad) {
+    paridad = 'IMPAR';
+  }
+
+  return {
+    serie,
+    paridad,
+    ciclo: seriesToCycle(serie, paridad),
+    tipo,
+  };
+}
+
+function estimateHours(creditos) {
+  if (creditos === 0) return { ht: 0, hp: 2, hl: 0 };
+  if (creditos >= 6) return { ht: 2, hp: Math.max(2, creditos * 2 - 4), hl: 0 };
+  const ht = Math.max(1, Math.ceil(creditos / 2));
+  const hp = Math.max(0, creditos - ht);
+  return { ht, hp, hl: 0 };
+}
+
+function formatInsertChunks(header, rows, chunkSize = 200) {
+  const chunks = [];
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const slice = rows.slice(i, i + chunkSize);
+    chunks.push(`${header}\n${slice.join(',\n')};`);
+  }
+  return chunks.join('\n\n');
+}
+
+function generate() {
+  const md = readFileSync(SOURCE_MD, 'utf8');
+  const lines = md.split(/\r?\n/);
+
+  const parsedPlans = [];
+  let curPlan = null;
+
+  for (const line of lines) {
+    if (line.startsWith('### ')) {
+      const m = line.match(/^###\s+(\d+)\.\s+(.+)$/);
+      if (!m) continue;
+      const planNum = Number(m[1]);
+      curPlan = { planNum, title: m[2].trim(), rows: [] };
+      parsedPlans.push(curPlan);
+    } else if (curPlan && line.startsWith('| **')) {
+      const cols = line.split('|').map((c) => c.trim());
+      if (cols.length >= 4) {
+        curPlan.rows.push({ block: cols[1].replace(/\*\*/g, ''), rawItems: cols[3] });
+      }
+    }
+  }
+
+  if (parsedPlans.length !== 39) {
+    throw new Error(`Se esperaban 39 planes en ${SOURCE_MD}, pero se encontraron ${parsedPlans.length}.`);
+  }
+
+  const courseRegistry = new Map();
+  for (const existing of PRE_EXISTING_COURSES) {
+    courseRegistry.set(existing.codigo, { id: existing.id, existing: true });
+  }
+  let nextCourseId = 101;
+
+  const newCourses = [];
+  const planCourses = [];
+  let nextPlanCourseId = 101;
+  let totalParsedItems = 0;
+  let skippedPlaceholders = 0;
+
+  for (const plan of parsedPlans) {
+    const meta = PLAN_MAPPING[plan.planNum];
+    if (!meta) throw new Error(`Falta mapeo para plan #${plan.planNum}`);
+
+    const seenInPlan = new Set();
+
+    for (const row of plan.rows) {
+      const parts = row.rawItems.split(/<br>/i);
+      let itemIdx = 0;
+      for (const rawPart of parts) {
+        itemIdx++;
+        const pt = rawPart.trim();
+        if (!pt) continue;
+
+        const match = pt.match(/^\*\*(.+?)\*\*\s*[–-]\s*(.+)\s*\(([^()]+)\)\s*$/);
+        if (!match) {
+          throw new Error(`Formato no reconocido en Plan ${plan.planNum}: ${pt}`);
+        }
+        totalParsedItems++;
+
+        const rawCode = match[1].trim();
+        const rawName = match[2].trim();
+        const rawCred = match[3].trim();
+
+        const normCode = normalizeCourseCode(rawCode, plan.planNum, rawName, itemIdx);
+        if (!normCode) {
+          skippedPlaceholders++;
+          continue;
+        }
+
+        const creditos = parseCredits(rawCred);
+        const placement = inferCoursePlacement(row.block, rawName, normCode, meta.maxSerie);
+
+        // Limpiar etiquetas de ubicación entre paréntesis al final de electivos cuando ya están en serie/paridad si se desea,
+        // preservando el nombre oficial legible.
+        const cleanName = rawName.replace(/\s+/g, ' ').trim();
+
+        if (seenInPlan.has(normCode)) {
+          throw new Error(`Colisión inesperada de código ${normCode} dentro de Plan ${plan.planNum}`);
+        }
+        seenInPlan.add(normCode);
+
+        let reg = courseRegistry.get(normCode);
+        if (!reg) {
+          const cid = nextCourseId++;
+          const hrs = estimateHours(creditos);
+          reg = { id: cid, existing: false };
+          courseRegistry.set(normCode, reg);
+          newCourses.push({
+            id: cid,
+            codigo: normCode,
+            nombre: cleanName,
+            ht: hrs.ht,
+            hp: hrs.hp,
+            hl: hrs.hl,
+          });
+        }
+
+        planCourses.push({
+          id: nextPlanCourseId++,
+          planId: meta.planId,
+          escId: meta.escId,
+          cursoId: reg.id,
+          codigo: normCode,
+          nombreAsignatura: cleanName,
+          ciclo: placement.ciclo,
+          serie: placement.serie,
+          paridad: placement.paridad,
+          creditos,
+          tipo: placement.tipo,
+        });
+      }
+    }
+  }
+
+  // Generar secciones activas representativas para el periodo 2025-I (periodo_id = 2)
+  // Cubriendo todas las series permitidas (100..serieMaxima) de cada una de las 31 escuelas
+  const SECTION_SLOTS = [
+    [
+      { dia: 'LUNES', hi: '08:00', hf: '10:00', tipo: 'TEORIA' },
+      { dia: 'MIERCOLES', hi: '08:00', hf: '10:00', tipo: 'PRACTICA' },
+    ],
+    [
+      { dia: 'MARTES', hi: '08:00', hf: '10:00', tipo: 'TEORIA' },
+      { dia: 'JUEVES', hi: '08:00', hf: '10:00', tipo: 'LABORATORIO' },
+    ],
+    [
+      { dia: 'LUNES', hi: '10:00', hf: '12:00', tipo: 'TEORIA' },
+      { dia: 'MIERCOLES', hi: '10:00', hf: '12:00', tipo: 'PRACTICA' },
+    ],
+    [
+      { dia: 'MARTES', hi: '10:00', hf: '12:00', tipo: 'TEORIA' },
+      { dia: 'JUEVES', hi: '10:00', hf: '12:00', tipo: 'TALLER' },
+    ],
+    [
+      { dia: 'VIERNES', hi: '08:00', hf: '10:00', tipo: 'TEORIA' },
+      { dia: 'VIERNES', hi: '14:00', hf: '16:00', tipo: 'PRACTICA' },
+    ],
+    [
+      { dia: 'MARTES', hi: '15:00', hf: '17:00', tipo: 'TEORIA' },
+      { dia: 'JUEVES', hi: '15:00', hf: '17:00', tipo: 'PRACTICA' },
+    ],
+    [
+      { dia: 'SABADO', hi: '08:00', hf: '12:00', tipo: 'TALLER' },
+    ],
+  ];
+
+  const DOCENTES_POOL = [
+    'Dr. Hugo Huamaní Quispe',
+    'Mg. Carmen Palomino Ayala',
+    'Dr. César Bellido Gutiérrez',
+    'Ing. Rosa Flores Cárdenas',
+    'Mg. Wilfredo Castro Mendoza',
+    'Dra. Silvia Pariona Rojas',
+    'Dr. Raúl Paredes Luján',
+    'Mg. Marisol Tineo Sulca',
+    'Dr. Javier Alarcón Bautista',
+    'Mg. Gladys Oré Quispe',
+    'Dr. Alfredo Cárdenas Prado',
+    'Mg. Nancy Vega Ramírez',
+  ];
+
+  const planCoursesByPlan = new Map();
+  for (const pc of planCourses) {
+    const arr = planCoursesByPlan.get(pc.planId) ?? [];
+    arr.push(pc);
+    planCoursesByPlan.set(pc.planId, arr);
+  }
+
+  // Generar secciones activas representativas para el periodo 2025-I (periodo_id = 2)
+  // Cubriendo todas las series permitidas (100..serieMaxima) de las 31 escuelas y los 39 planes/especialidades
+  const usedCourseInSchool = new Set([
+    '1:4', '1:5', '1:6', '1:7', '1:8', '1:9', '1:10', '1:11', '1:12',
+    '2:13', '2:14',
+  ]);
+  const sections = [];
+  const horarios = [];
+  let nextSecId = 201;
+  let nextHorarioId = 201;
+  const allPlansMeta = Object.values(PLAN_MAPPING).sort((a, b) => a.planId - b.planId);
+
+  for (const planMeta of allPlansMeta) {
+    const school = SCHOOL_METADATA.get(planMeta.escId);
+    const coursesOfPlan = planCoursesByPlan.get(planMeta.planId) ?? [];
+    const seriesList = [100, 200, 300, 400, 500, 600, 700].filter((s) => s <= school.maxSerie);
+    const isSecondarySpecialty = planMeta.planId > 31;
+
+    for (let sIdx = 0; sIdx < seriesList.length; sIdx++) {
+      const serie = seriesList[sIdx];
+      // En EPIS (escId 1), las series 300 y 400 ya tienen secciones completas en 0001_seed_unsch.sql
+      if (planMeta.escId === 1 && (serie === 300 || serie === 400)) continue;
+      // En especialidades secundarias (planes 32..39), abrir secciones en series de especialidad (300..500)
+      if (isSecondarySpecialty && serie < 300) continue;
+
+      const candidates = coursesOfPlan.filter(
+        (c) => c.serie === serie && !usedCourseInSchool.has(`${planMeta.escId}:${c.cursoId}`),
+      );
+      if (candidates.length === 0) continue;
+
+      // Preferir curso propio de la escuela (cuyo prefijo coincida) sobre Estudios Generales
+      const preferred =
+        candidates.find((c) => c.codigo.startsWith(`${school.prefijo}-`)) ??
+        candidates[candidates.length - 1] ??
+        candidates[0];
+
+      usedCourseInSchool.add(`${planMeta.escId}:${preferred.cursoId}`);
+
+      const secId = nextSecId++;
+      const docente = DOCENTES_POOL[(planMeta.planId * 7 + sIdx) % DOCENTES_POOL.length];
+      const aulaBase = `Pab. ${school.codigo} ${serie / 100}0${((sIdx + planMeta.planId) % 5) + 1}`;
+      const ocupadas = 10 + ((planMeta.planId * 3 + sIdx * 5) % 15);
+
+      sections.push({
+        id: secId,
+        cursoId: preferred.cursoId,
+        periodoId: 2,
+        escuelaId: planMeta.escId,
+        codigoSeccion: 'A',
+        docente,
+        aula: aulaBase,
+        capacidad: 35,
+        ocupadas,
+      });
+
+      const slot = SECTION_SLOTS[(sIdx + (isSecondarySpecialty ? 2 : 0)) % SECTION_SLOTS.length];
+      for (const blk of slot) {
+        horarios.push({
+          id: nextHorarioId++,
+          seccionId: secId,
+          dia: blk.dia,
+          hi: blk.hi,
+          hf: blk.hf,
+          tipo: blk.tipo,
+          aula: aulaBase,
+        });
+      }
+    }
+  }
+
+  // Construcción del SQL final compatible con Cloudflare D1 (sin BEGIN / COMMIT)
+  const parts = [];
+  parts.push('-- Semilla 0002: Catálogo Oficial Íntegro UNSCH (9 Facultades, 31 Escuelas, 39 Planes, Series 100-700)');
+  parts.push('-- Generado automáticamente desde planes_estudio_unsch_por_series.md mediante scripts/generate-curriculos-seed.mjs');
+  parts.push('-- Nota D1: Sin BEGIN TRANSACTION ni COMMIT explícitos.');
+  parts.push('');
+
+  parts.push('-- 1. Facultades restantes (3..9)');
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO facultades (id, codigo, nombre, activa) VALUES',
+      FACULTADES_EXTRA.map((f) => `  (${f.id}, ${sqlStr(f.codigo)}, ${sqlStr(f.nombre)}, 1)`),
+    ),
+  );
+  parts.push('');
+
+  parts.push('-- 2. Escuelas Profesionales restantes (3..31)');
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO escuelas (id, facultad_id, codigo, nombre, prefijo_curso, duracion_anios, serie_maxima, activa) VALUES',
+      ESCUELAS_EXTRA.map(
+        (e) =>
+          `  (${e.id}, ${e.facId}, ${sqlStr(e.codigo)}, ${sqlStr(e.nombre)}, ${sqlStr(e.prefijo)}, ${e.anios}, ${e.maxSerie}, 1)`,
+      ),
+    ),
+  );
+  parts.push('');
+
+  const extraPrograms = Object.values(PLAN_MAPPING)
+    .filter((m) => !m.seeded)
+    .sort((a, b) => a.progId - b.progId);
+
+  parts.push('-- 3. Programas y Especialidades Oficiales (3..39)');
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO programas (id, escuela_id, codigo, nombre, grado) VALUES',
+      extraPrograms.map(
+        (m) => `  (${m.progId}, ${m.escId}, ${sqlStr(m.progCod)}, ${sqlStr(m.progNom)}, ${sqlStr(m.grado)})`,
+      ),
+    ),
+  );
+  parts.push('');
+
+  parts.push('-- 4. Planes de Estudio Oficiales (3..39)');
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO planes_estudio (id, programa_id, codigo, anio, creditos_regulares, creditos_excelencia, creditos_minimos, activo) VALUES',
+      extraPrograms.map(
+        (m) =>
+          `  (${m.planId}, ${m.progId}, ${sqlStr(m.planCod)}, ${m.anio}, ${m.regCreds ?? 22}, ${m.excCreds ?? 26}, 12, 1)`,
+      ),
+    ),
+  );
+  parts.push('');
+
+  parts.push(`-- 5. Catálogo Único de Cursos Oficiales (${newCourses.length} cursos nuevos, id >= 101)`);
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO cursos (id, codigo, nombre, horas_teoria, horas_practica, horas_laboratorio, activo) VALUES',
+      newCourses.map(
+        (c) => `  (${c.id}, ${sqlStr(c.codigo)}, ${sqlStr(c.nombre)}, ${c.ht}, ${c.hp}, ${c.hl}, 1)`,
+      ),
+    ),
+  );
+  parts.push('');
+
+  parts.push(`-- 6. Malla Curricular por Plan y Series (${planCourses.length} asignaturas en 39 planes)`);
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, ciclo, serie, paridad_semestre, creditos, tipo) VALUES',
+      planCourses.map(
+        (pc) =>
+          `  (${pc.id}, ${pc.planId}, ${pc.cursoId}, ${sqlStr(pc.nombreAsignatura)}, ${pc.ciclo}, ${pc.serie}, ${sqlStr(pc.paridad)}, ${pc.creditos}, ${sqlStr(pc.tipo)})`,
+      ),
+    ),
+  );
+  parts.push('');
+
+  parts.push(`-- 7. Secciones Ofertadas 2025-I por Escuela y Serie (${sections.length} secciones, id >= 201)`);
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO secciones (id, curso_id, periodo_id, escuela_id, codigo_seccion, docente, aula, capacidad_maxima, vacantes_ocupadas, activa) VALUES',
+      sections.map(
+        (s) =>
+          `  (${s.id}, ${s.cursoId}, ${s.periodoId}, ${s.escuelaId}, ${sqlStr(s.codigoSeccion)}, ${sqlStr(s.docente)}, ${sqlStr(s.aula)}, ${s.capacidad}, ${s.ocupadas}, 1)`,
+      ),
+    ),
+  );
+  parts.push('');
+
+  parts.push(`-- 8. Horarios por Sección (${horarios.length} bloques, id >= 201)`);
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO horarios (id, seccion_id, dia_semana, hora_inicio, hora_fin, tipo_sesion, aula_detalle) VALUES',
+      horarios.map(
+        (h) =>
+          `  (${h.id}, ${h.seccionId}, ${sqlStr(h.dia)}, ${sqlStr(h.hi)}, ${sqlStr(h.hf)}, ${sqlStr(h.tipo)}, ${sqlStr(h.aula)})`,
+      ),
+    ),
+  );
+  parts.push('');
+
+  writeFileSync(TARGET_SQL, `${parts.join('\n')}`, 'utf8');
+
+  console.log('Seed generado exitosamente:', TARGET_SQL);
+  console.log(
+    JSON.stringify({
+      planesProcesados: parsedPlans.length,
+      registrosLeidosMarkdown: totalParsedItems,
+      placeholdersElectivosOmitidos: skippedPlaceholders,
+      asignaturasConcretasInsertadas: planCourses.length,
+      cursosNuevosUnicos: newCourses.length,
+      seccionesGeneradas: sections.length,
+      horariosGenerados: horarios.length,
+    }),
+  );
+}
+
+generate();
