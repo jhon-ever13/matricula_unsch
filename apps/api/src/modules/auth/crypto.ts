@@ -3,11 +3,17 @@ import type { Role } from '../../shared.ts';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+export const JWT_ISSUER = 'matricula-unsch-api';
+export const JWT_AUDIENCE = 'matricula-unsch-web';
+
 export interface JwtPayload {
   sub: number;
   username: string;
   rol: Role;
   estudianteId: number | null;
+  jti: string;
+  iss: string;
+  aud: string;
   iat: number;
   exp: number;
 }
@@ -102,13 +108,16 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
 }
 
 export async function signJwt(
-  payload: Omit<JwtPayload, 'iat' | 'exp'>,
+  payload: Omit<JwtPayload, 'iat' | 'exp' | 'jti' | 'iss' | 'aud'>,
   secret: string,
   ttlSeconds = 60 * 60 * 8,
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const fullPayload: JwtPayload = {
     ...payload,
+    jti: crypto.randomUUID(),
+    iss: JWT_ISSUER,
+    aud: JWT_AUDIENCE,
     iat: now,
     exp: now + ttlSeconds,
   };
@@ -125,6 +134,18 @@ export async function verifyJwt(token: string, secret: string): Promise<JwtPaylo
   const segments = token.split('.');
   if (segments.length !== 3) return null;
 
+  try {
+    const header = JSON.parse(decoder.decode(fromBase64Url(segments[0]!))) as {
+      alg?: string;
+      typ?: string;
+    };
+    if (header.alg !== 'HS256' || (header.typ !== undefined && header.typ !== 'JWT')) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
   const signingInput = `${segments[0]}.${segments[1]}`;
   const signatureBytes = fromBase64Url(segments[2]!);
   const key = await importHmacKey(secret);
@@ -139,11 +160,35 @@ export async function verifyJwt(token: string, secret: string): Promise<JwtPaylo
   try {
     const payload = JSON.parse(decoder.decode(fromBase64Url(segments[1]!))) as JwtPayload;
     const now = Math.floor(Date.now() / 1000);
-    if (typeof payload.exp !== 'number' || payload.exp < now) {
+    if (
+      typeof payload.exp !== 'number' ||
+      payload.exp < now ||
+      payload.iss !== JWT_ISSUER ||
+      payload.aud !== JWT_AUDIENCE ||
+      typeof payload.jti !== 'string' ||
+      payload.jti.length < 8
+    ) {
       return null;
     }
     return payload;
   } catch {
     return null;
   }
+}
+
+export async function computeHmacSha256Hex(message: string, secret: string): Promise<string> {
+  const key = await importHmacKey(secret);
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
+  return bytesToHex(new Uint8Array(sig));
+}
+
+export async function verifyHmacSha256Hex(
+  message: string,
+  expectedHex: string,
+  secret: string,
+): Promise<boolean> {
+  const clean = expectedHex.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(clean)) return false;
+  const computed = await computeHmacSha256Hex(message, secret);
+  return constantTimeEqual(hexToBytes(computed), hexToBytes(clean));
 }

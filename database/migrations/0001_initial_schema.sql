@@ -174,9 +174,11 @@ CREATE TABLE IF NOT EXISTS matriculas (
   periodo_id INTEGER NOT NULL REFERENCES periodos_academicos(id) ON DELETE RESTRICT,
   estado TEXT NOT NULL DEFAULT 'CONFIRMADA' CHECK (estado IN ('CONFIRMADA', 'ANULADA')),
   total_creditos INTEGER NOT NULL CHECK (total_creditos > 0),
-  idempotency_key TEXT NOT NULL UNIQUE,
+  idempotency_key TEXT NOT NULL,
+  selection_fingerprint TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE (estudiante_id, periodo_id)
+  UNIQUE (estudiante_id, periodo_id),
+  UNIQUE (estudiante_id, periodo_id, idempotency_key)
 );
 
 -- 16. Detalle de Secciones Matriculadas
@@ -202,6 +204,32 @@ CREATE TABLE IF NOT EXISTS auditoria (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 18. Sesiones Revocadas (Control de revocacion JWT en Logout)
+CREATE TABLE IF NOT EXISTS sesiones_revocadas (
+  jti TEXT PRIMARY KEY,
+  usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  revoked_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 19. Ordenes de Pago (Contratos Izipay Sandbox y Simulador, sin datos de tarjeta)
+CREATE TABLE IF NOT EXISTS ordenes_pago (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_number TEXT NOT NULL UNIQUE,
+  estudiante_id INTEGER NOT NULL REFERENCES estudiantes(id) ON DELETE CASCADE,
+  periodo_id INTEGER NOT NULL REFERENCES periodos_academicos(id) ON DELETE RESTRICT,
+  monto REAL NOT NULL CHECK (monto >= 0),
+  moneda TEXT NOT NULL DEFAULT 'PEN',
+  ambiente TEXT NOT NULL DEFAULT 'SIMULATOR' CHECK (ambiente IN ('SIMULATOR', 'IZIPAY_SANDBOX')),
+  estado TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK (estado IN ('PENDIENTE', 'APROBADO', 'RECHAZADO')),
+  transaccion_id TEXT,
+  comercio_id TEXT,
+  firma_verificada INTEGER NOT NULL DEFAULT 0 CHECK (firma_verificada IN (0, 1)),
+  raw_status TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Indices para optimizacion de consultas frecuentes
 CREATE INDEX IF NOT EXISTS idx_escuelas_facultad ON escuelas(facultad_id);
 CREATE INDEX IF NOT EXISTS idx_plan_cursos_plan_serie ON plan_cursos(plan_id, serie);
@@ -210,5 +238,7 @@ CREATE INDEX IF NOT EXISTS idx_secciones_periodo_escuela ON secciones(periodo_id
 CREATE INDEX IF NOT EXISTS idx_horarios_seccion ON horarios(seccion_id);
 CREATE INDEX IF NOT EXISTS idx_matriculas_est_per ON matriculas(estudiante_id, periodo_id);
 CREATE INDEX IF NOT EXISTS idx_pagos_est_per ON pagos(estudiante_id, periodo_id);
+CREATE INDEX IF NOT EXISTS idx_ordenes_pago_est_per ON ordenes_pago(estudiante_id, periodo_id);
 CREATE INDEX IF NOT EXISTS idx_kardex_est ON kardex_aprobados(estudiante_id);
 CREATE INDEX IF NOT EXISTS idx_auditoria_created ON auditoria(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sesiones_revocadas_exp ON sesiones_revocadas(expires_at);

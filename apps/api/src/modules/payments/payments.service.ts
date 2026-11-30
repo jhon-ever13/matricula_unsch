@@ -1,6 +1,7 @@
 import type { D1Database } from '../../db/d1-types.ts';
 import type { PaymentRecord, PaymentStatus } from '../../shared.ts';
 import { recordAudit } from '../audit/audit.service.ts';
+import { verifyHmacSha256Hex } from '../auth/crypto.ts';
 import { getActivePeriod } from '../catalog/offerings.service.ts';
 
 export interface PaymentGatewayPort {
@@ -162,4 +163,316 @@ export function resolvePaymentAdapter(mode = 'SIMULATOR'): PaymentGatewayPort {
   return mode.toUpperCase() === 'IZIPAY_SANDBOX'
     ? new IzipaySandboxAdapter()
     : new SimulatorPaymentAdapter();
+}
+
+export interface PaymentOrderRecord {
+  id: number;
+  orderNumber: string;
+  estudianteId: number;
+  periodoId: number;
+  monto: number;
+  moneda: string;
+  ambiente: 'SIMULATOR' | 'IZIPAY_SANDBOX';
+  estado: PaymentStatus;
+  transaccionId: string | null;
+  comercioId: string | null;
+  firmaVerificada: boolean;
+  rawStatus: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface PaymentOrderRow {
+  id: number;
+  order_number: string;
+  estudiante_id: number;
+  periodo_id: number;
+  monto: number;
+  moneda: string;
+  ambiente: 'SIMULATOR' | 'IZIPAY_SANDBOX';
+  estado: PaymentStatus;
+  transaccion_id: string | null;
+  comercio_id: string | null;
+  firma_verificada: number;
+  raw_status: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapOrderRow(row: PaymentOrderRow): PaymentOrderRecord {
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    estudianteId: row.estudiante_id,
+    periodoId: row.periodo_id,
+    monto: row.monto,
+    moneda: row.moneda,
+    ambiente: row.ambiente,
+    estado: row.estado,
+    transaccionId: row.transaccion_id,
+    comercioId: row.comercio_id,
+    firmaVerificada: row.firma_verificada === 1,
+    rawStatus: row.raw_status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export const DEFAULT_IZIPAY_SANDBOX_MERCHANT = '4001834';
+export const DEFAULT_IZIPAY_SANDBOX_HASH_KEY = 'unsch-izipay-sandbox-hash-key-dev';
+
+export function buildIzipaySignatureMessage(params: {
+  orderNumber: string;
+  transactionId: string;
+  merchantCode: string;
+  amount: number;
+  currency: string;
+  status: string;
+}): string {
+  return [
+    params.orderNumber,
+    params.transactionId,
+    params.merchantCode,
+    params.amount.toFixed(2),
+    params.currency.toUpperCase(),
+    params.status.toUpperCase(),
+  ].join('|');
+}
+
+export async function createPaymentOrder(
+  db: D1Database,
+  params: {
+    estudianteId: number;
+    usuarioId: number;
+    mode?: string;
+    merchantCode?: string;
+    publicKey?: string;
+    clientIp: string;
+  },
+): Promise<{
+  order: PaymentOrderRecord;
+  checkout: {
+    environment: 'SIMULATOR' | 'IZIPAY_SANDBOX';
+    merchantCode: string;
+    publicKey: string;
+    orderNumber: string;
+    amount: string;
+    currency: string;
+  };
+}> {
+  const period = await getActivePeriod(db);
+  const payment = await getPaymentForStudent(db, params.estudianteId);
+  const ambiente: 'SIMULATOR' | 'IZIPAY_SANDBOX' =
+    (params.mode ?? 'SIMULATOR').toUpperCase() === 'IZIPAY_SANDBOX'
+      ? 'IZIPAY_SANDBOX'
+      : 'SIMULATOR';
+  const merchantCode = params.merchantCode || DEFAULT_IZIPAY_SANDBOX_MERCHANT;
+  const publicKey = params.publicKey || 'VErethUtraQuxas57wuMuquprADrAHAb';
+  const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+  const orderNumber = `ORD-${period.codigo}-${params.estudianteId}-${suffix}`;
+
+  await db
+    .prepare(
+      `INSERT INTO ordenes_pago (order_number, estudiante_id, periodo_id, monto, moneda, ambiente, estado, comercio_id)
+       VALUES (?, ?, ?, ?, 'PEN', ?, 'PENDIENTE', ?)`,
+    )
+    .bind(orderNumber, params.estudianteId, period.id, payment.monto, ambiente, merchantCode)
+    .run();
+
+  const row = await db
+    .prepare('SELECT * FROM ordenes_pago WHERE order_number = ? LIMIT 1')
+    .bind(orderNumber)
+    .first<PaymentOrderRow>();
+
+  if (!row) {
+    throw new Error('No se pudo crear la orden de pago.');
+  }
+
+  await recordAudit(db, {
+    usuarioId: params.usuarioId,
+    accion: 'CREAR_ORDEN_PAGO',
+    entidad: 'ordenes_pago',
+    entidadId: orderNumber,
+    resultado: 'EXITO',
+    detalle: { orderNumber, monto: payment.monto, moneda: 'PEN', ambiente },
+    ipOrigen: params.clientIp,
+  });
+
+  const order = mapOrderRow(row);
+  return {
+    order,
+    checkout: {
+      environment: ambiente,
+      merchantCode,
+      publicKey,
+      orderNumber: order.orderNumber,
+      amount: order.monto.toFixed(2),
+      currency: order.moneda,
+    },
+  };
+}
+
+export async function getPaymentOrderByIdOrNumber(
+  db: D1Database,
+  idOrNumber: string,
+): Promise<PaymentOrderRecord | null> {
+  const isNumeric = /^\d+$/.test(idOrNumber);
+  const row = isNumeric
+    ? await db
+        .prepare('SELECT * FROM ordenes_pago WHERE id = ? LIMIT 1')
+        .bind(Number(idOrNumber))
+        .first<PaymentOrderRow>()
+    : await db
+        .prepare('SELECT * FROM ordenes_pago WHERE order_number = ? LIMIT 1')
+        .bind(idOrNumber)
+        .first<PaymentOrderRow>();
+
+  return row ? mapOrderRow(row) : null;
+}
+
+export async function processIzipayResult(
+  db: D1Database,
+  params: {
+    orderNumber: string;
+    transactionId: string;
+    merchantCode: string;
+    amount: number;
+    currency: string;
+    status: string;
+    signature: string;
+    hashKey?: string;
+    expectedMerchantCode?: string;
+    clientIp: string;
+  },
+): Promise<
+  | { ok: true; duplicate: boolean; order: PaymentOrderRecord; payment: PaymentRecord }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const secret = params.hashKey || DEFAULT_IZIPAY_SANDBOX_HASH_KEY;
+  const canonicalMessage = buildIzipaySignatureMessage({
+    orderNumber: params.orderNumber,
+    transactionId: params.transactionId,
+    merchantCode: params.merchantCode,
+    amount: params.amount,
+    currency: params.currency,
+    status: params.status,
+  });
+
+  const validSig = await verifyHmacSha256Hex(canonicalMessage, params.signature, secret);
+  if (!validSig) {
+    await recordAudit(db, {
+      usuarioId: null,
+      accion: 'VERIFICAR_PAGO_IZIPAY',
+      entidad: 'ordenes_pago',
+      entidadId: params.orderNumber,
+      resultado: 'RECHAZO',
+      detalle: { code: 'FIRMA_INVALIDA', transactionId: params.transactionId },
+      ipOrigen: params.clientIp,
+    });
+    return {
+      ok: false,
+      status: 401,
+      code: 'FIRMA_INVALIDA',
+      message: 'Firma criptográfica de resultado Izipay inválida.',
+    };
+  }
+
+  const orderRow = await db
+    .prepare('SELECT * FROM ordenes_pago WHERE order_number = ? LIMIT 1')
+    .bind(params.orderNumber)
+    .first<PaymentOrderRow>();
+
+  if (!orderRow) {
+    return {
+      ok: false,
+      status: 404,
+      code: 'ORDEN_NO_ENCONTRADA',
+      message: 'La orden de pago indicada no existe.',
+    };
+  }
+
+  const expectedMerchant = params.expectedMerchantCode || orderRow.comercio_id || DEFAULT_IZIPAY_SANDBOX_MERCHANT;
+  if (
+    params.merchantCode !== expectedMerchant ||
+    params.currency.toUpperCase() !== orderRow.moneda.toUpperCase() ||
+    Math.abs(params.amount - orderRow.monto) > 0.009
+  ) {
+    await recordAudit(db, {
+      usuarioId: null,
+      accion: 'VERIFICAR_PAGO_IZIPAY',
+      entidad: 'ordenes_pago',
+      entidadId: params.orderNumber,
+      resultado: 'RECHAZO',
+      detalle: {
+        code: 'DISCREPANCIA_ORDEN',
+        receivedAmount: params.amount,
+        expectedAmount: orderRow.monto,
+        receivedCurrency: params.currency,
+      },
+      ipOrigen: params.clientIp,
+    });
+    return {
+      ok: false,
+      status: 400,
+      code: 'DISCREPANCIA_ORDEN',
+      message: 'El comercio, moneda o importe reportado no coincide con la orden registrada.',
+    };
+  }
+
+  // Idempotencia: un resultado duplicado conserva el estado APROBADO ya consolidado (SDD §5)
+  if (orderRow.estado === 'APROBADO') {
+    const payment = await getPaymentForStudent(db, orderRow.estudiante_id);
+    return { ok: true, duplicate: true, order: mapOrderRow(orderRow), payment };
+  }
+
+  const normalized = params.status.trim().toUpperCase();
+  let nextStatus: PaymentStatus = 'PENDIENTE';
+  if (['AUTHORIZED', 'PAID', 'APROBADO', '00'].includes(normalized)) {
+    nextStatus = 'APROBADO';
+  } else if (['DECLINED', 'REFUSED', 'RECHAZADO', 'FAILED'].includes(normalized)) {
+    nextStatus = 'RECHAZADO';
+  } else {
+    // Resultado incierto permanece PENDIENTE hasta verificacion (SDD §5)
+    nextStatus = 'PENDIENTE';
+  }
+
+  await db
+    .prepare(
+      `UPDATE ordenes_pago
+       SET estado = ?, transaccion_id = ?, firma_verificada = 1, raw_status = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+    )
+    .bind(nextStatus, params.transactionId, normalized, orderRow.id)
+    .run();
+
+  if (nextStatus === 'APROBADO' || nextStatus === 'RECHAZADO') {
+    await getPaymentForStudent(db, orderRow.estudiante_id);
+    await db
+      .prepare(
+        `UPDATE pagos
+         SET estado = ?, pasarela = 'IZIPAY_SANDBOX', updated_at = datetime('now')
+         WHERE estudiante_id = ? AND periodo_id = ?`,
+      )
+      .bind(nextStatus, orderRow.estudiante_id, orderRow.periodo_id)
+      .run();
+  }
+
+  await recordAudit(db, {
+    usuarioId: null,
+    accion: 'VERIFICAR_PAGO_IZIPAY',
+    entidad: 'ordenes_pago',
+    entidadId: params.orderNumber,
+    resultado: 'EXITO',
+    detalle: {
+      orderNumber: params.orderNumber,
+      transactionId: params.transactionId,
+      rawStatus: normalized,
+      estadoResultante: nextStatus,
+    },
+    ipOrigen: params.clientIp,
+  });
+
+  const updatedOrder = (await getPaymentOrderByIdOrNumber(db, params.orderNumber))!;
+  const payment = await getPaymentForStudent(db, orderRow.estudiante_id);
+  return { ok: true, duplicate: false, order: updatedOrder, payment };
 }

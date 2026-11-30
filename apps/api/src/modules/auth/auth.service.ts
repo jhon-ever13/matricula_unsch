@@ -246,3 +246,34 @@ export async function getStudentPlanId(db: D1Database, estudianteId: number): Pr
     .first<{ plan_id: number }>();
   return row?.plan_id ?? 1;
 }
+
+export async function isTokenRevoked(db: D1Database, jti: string): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT jti FROM sesiones_revocadas WHERE jti = ? LIMIT 1')
+    .bind(jti)
+    .first<{ jti: string }>();
+  return row !== null;
+}
+
+export async function revokeSessionToken(
+  db: D1Database,
+  params: { jti: string; usuarioId: number; expiresAt: number; clientIp: string },
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO sesiones_revocadas (jti, usuario_id, expires_at)
+       VALUES (?, ?, ?)`,
+    )
+    .bind(params.jti, params.usuarioId, params.expiresAt)
+    .run();
+
+  await recordAudit(db, {
+    usuarioId: params.usuarioId,
+    accion: 'LOGOUT',
+    entidad: 'sesiones_revocadas',
+    entidadId: params.jti,
+    resultado: 'EXITO',
+    detalle: { jti: params.jti },
+    ipOrigen: params.clientIp,
+  });
+}

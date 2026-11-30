@@ -4,6 +4,11 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import { D1SqliteAdapter } from '../../apps/api/src/db/d1-sqlite-adapter.ts';
 import type { Env } from '../../apps/api/src/db/d1-types.ts';
+import { computeHmacSha256Hex } from '../../apps/api/src/modules/auth/crypto.ts';
+import {
+  buildIzipaySignatureMessage,
+  DEFAULT_IZIPAY_SANDBOX_HASH_KEY,
+} from '../../apps/api/src/modules/payments/payments.service.ts';
 import { createWorkerHandler } from '../../apps/api/src/worker.ts';
 import { resetSqliteDatabase } from '../../scripts/db-reset.mjs';
 
@@ -21,9 +26,9 @@ function setupTestContext() {
 
   async function apiRequest(
     path: string,
-    options: { method?: string; token?: string; body?: unknown } = {},
+    options: { method?: string; token?: string; body?: unknown; headers?: Record<string, string> } = {},
   ) {
-    const headers = new Headers();
+    const headers = new Headers(options.headers);
     if (options.body !== undefined) {
       headers.set('Content-Type', 'application/json');
     }
@@ -406,6 +411,299 @@ test('Integracion: estructura completa 9 facultades, 31 escuelas y 39 planes UNS
     assert.ok(
       !pubEpis.json.data.sections.some((s: { docente: string }) => s.docente === 'Docente EPIM LE-181'),
     );
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion (IT-D1-03): 30 estudiantes compitiendo por 1 sola vacante (1 exito 201 y 29 rechazos 409)', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    // Reducir la seccion 12 (IS-408 K) a exactamente 1 vacante y preparar 30 estudiantes con pago APROBADO
+    await adapter
+      .prepare('UPDATE secciones SET capacidad_maxima = 1, vacantes_ocupadas = 0 WHERE id = 12')
+      .run();
+
+    // Aprobar pago de 202200890 y 202300310 (y asegurarnos de tener 30 cuentas con acceso a plan 1)
+    const sampleUser = await adapter
+      .prepare("SELECT password_hash FROM usuarios WHERE username = 'est.carga01' LIMIT 1")
+      .first<{ password_hash: string }>();
+    assert.ok(sampleUser?.password_hash);
+
+    for (let i = 26; i <= 30; i++) {
+      const uname = `est.carga${String(i).padStart(2, '0')}`;
+      const code = `202499${String(i).padStart(3, '0')}`;
+      const dni = `799999${String(i).padStart(2, '0')}`;
+      await adapter
+        .prepare(
+          `INSERT INTO usuarios (username, email, password_hash, rol, nombre_completo, activo)
+           VALUES (?, ?, ?, 'ESTUDIANTE', ?, 1)`,
+        )
+        .bind(uname, `${uname}@unsch.edu.pe`, sampleUser.password_hash, `Estudiante Carga ${i}`)
+        .run();
+      const u = await adapter
+        .prepare('SELECT id FROM usuarios WHERE username = ? LIMIT 1')
+        .bind(uname)
+        .first<{ id: number }>();
+      await adapter
+        .prepare(
+          `INSERT INTO estudiantes (usuario_id, codigo_estudiante, dni, programa_id, plan_id, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica)
+           VALUES (?, ?, ?, 1, 1, 7, 400, 14.0, 'REGULAR')`,
+        )
+        .bind(u!.id, code, dni)
+        .run();
+      const est = await adapter
+        .prepare('SELECT id FROM estudiantes WHERE usuario_id = ? LIMIT 1')
+        .bind(u!.id)
+        .first<{ id: number }>();
+      await adapter
+        .prepare(
+          `INSERT INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela)
+           VALUES (?, 2, ?, 'Derecho de Matricula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY')`,
+        )
+        .bind(est!.id, `BN-2025-I-LOAD-${i}`)
+        .run();
+      await adapter
+        .prepare(
+          `INSERT INTO kardex_aprobados (estudiante_id, curso_id, periodo_codigo, nota)
+           SELECT ?, k.curso_id, k.periodo_codigo, k.nota
+           FROM kardex_aprobados k
+           JOIN estudiantes e ON e.id = k.estudiante_id
+           JOIN usuarios u ON u.id = e.usuario_id
+           WHERE u.username = 'est.carga01'`,
+        )
+        .bind(est!.id)
+        .run();
+    }
+
+    const tokens: string[] = [];
+    for (let i = 1; i <= 30; i++) {
+      tokens.push(await loginAs(`est.carga${String(i).padStart(2, '0')}`));
+    }
+
+    const responses = await Promise.all(
+      tokens.map((token, idx) =>
+        apiRequest('/api/enrollments/confirm', {
+          method: 'POST',
+          token,
+          body: {
+            seccionIds: [12],
+            idempotencyKey: `it-d1-03-single-seat-${idx + 1}`,
+          },
+        }),
+      ),
+    );
+
+    const created = responses.filter((r) => r.status === 201);
+    const conflicts = responses.filter((r) => r.status === 409 && r.json.code === 'SECCION_SIN_VACANTES');
+    assert.equal(created.length, 1, 'Solo 1 estudiante debe obtener la unica vacante');
+    assert.equal(conflicts.length, 29, 'Los otros 29 deben recibir 409 SECCION_SIN_VACANTES');
+
+    const secRow = await adapter
+      .prepare('SELECT capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = 12')
+      .first<{ capacidad_maxima: number; vacantes_ocupadas: number }>();
+    assert.equal(secRow?.capacidad_maxima, 1);
+    assert.equal(secRow?.vacantes_ocupadas, 1);
+
+    const detailCount = await adapter
+      .prepare('SELECT COUNT(*) AS total FROM detalle_matricula WHERE seccion_id = 12')
+      .first<{ total: number }>();
+    assert.equal(detailCount?.total, 1);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion: cabecera Idempotency-Key, conflicto por distinta huella (409) y revocacion de sesion (logout)', async () => {
+  const { apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const token = await loginAs('202100452');
+
+    // Confirmar usando cabecera Idempotency-Key (sin pasarla en body)
+    const idemHeader = 'hdr-idem-202100452-001';
+    const ok1 = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token,
+      headers: { 'Idempotency-Key': idemHeader },
+      body: { seccionIds: [1, 2] },
+    });
+    assert.equal(ok1.status, 201);
+
+    // Misma clave y misma huella en distinto orden -> 200 idempotente
+    const replay = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token,
+      headers: { 'Idempotency-Key': idemHeader },
+      body: { seccionIds: [2, 1] },
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.json.idempotentReplay, true);
+
+    // Misma clave con diferente seleccion -> 409 IDEMPOTENCY_CONFLICT
+    const conflict = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token,
+      headers: { 'Idempotency-Key': idemHeader },
+      body: { seccionIds: [1, 9] },
+    });
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.json.code, 'IDEMPOTENCY_CONFLICT');
+
+    // Revocar sesion con POST /api/auth/logout -> token queda invalidado
+    const meBefore = await apiRequest('/api/auth/me', { token });
+    assert.equal(meBefore.status, 200);
+
+    const logoutRes = await apiRequest('/api/auth/logout', { method: 'POST', token });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(logoutRes.json.revoked, true);
+
+    const meAfter = await apiRequest('/api/auth/me', { token });
+    assert.equal(meAfter.status, 401);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion: flujo Izipay Sandbox (orden, firma HMAC, rechazo, incierto, aprobacion, duplicado y titularidad)', async () => {
+  const { apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const tokenOwner = await loginAs('202200890');
+    const tokenOther = await loginAs('202100452');
+
+    // 1. Crear orden de pago desde el servidor
+    const orderRes = await apiRequest('/api/payments/orders', {
+      method: 'POST',
+      token: tokenOwner,
+    });
+    assert.equal(orderRes.status, 201);
+    const order = orderRes.json.order;
+    const checkout = orderRes.json.checkout;
+    assert.equal(order.estado, 'PENDIENTE');
+    assert.equal(checkout.currency, 'PEN');
+
+    // 2. Titularidad: otra cuenta no puede consultar esta orden
+    const forbiddenOrder = await apiRequest(`/api/payments/orders/${order.id}`, {
+      token: tokenOther,
+    });
+    assert.equal(forbiddenOrder.status, 403);
+
+    const ownOrder = await apiRequest(`/api/payments/orders/${order.orderNumber}`, {
+      token: tokenOwner,
+    });
+    assert.equal(ownOrder.status, 200);
+    assert.equal(ownOrder.json.order.orderNumber, order.orderNumber);
+
+    // 3. Firma invalida -> 401 FIRMA_INVALIDA
+    const badSig = await apiRequest('/api/payments/izipay/result', {
+      method: 'POST',
+      body: {
+        orderNumber: order.orderNumber,
+        transactionId: 'TXN-BAD-001',
+        merchantCode: checkout.merchantCode,
+        amount: order.monto,
+        currency: 'PEN',
+        status: 'AUTHORIZED',
+        signature: '0'.repeat(64),
+      },
+    });
+    assert.equal(badSig.status, 401);
+    assert.equal(badSig.json.code, 'FIRMA_INVALIDA');
+
+    // Helper para firmar con la clave del entorno de prueba
+    async function signResult(status: string, amount = order.monto, txId = 'TXN-001') {
+      const msg = buildIzipaySignatureMessage({
+        orderNumber: order.orderNumber,
+        transactionId: txId,
+        merchantCode: checkout.merchantCode,
+        amount,
+        currency: 'PEN',
+        status,
+      });
+      const signature = await computeHmacSha256Hex(msg, DEFAULT_IZIPAY_SANDBOX_HASH_KEY);
+      return {
+        orderNumber: order.orderNumber,
+        transactionId: txId,
+        merchantCode: checkout.merchantCode,
+        amount,
+        currency: 'PEN',
+        status,
+        signature,
+      };
+    }
+
+    // 4. Discrepancia de monto -> 400 DISCREPANCIA_ORDEN
+    const badAmount = await apiRequest('/api/payments/izipay/result', {
+      method: 'POST',
+      body: await signResult('AUTHORIZED', 1.0, 'TXN-TAMPER-001'),
+    });
+    assert.equal(badAmount.status, 400);
+    assert.equal(badAmount.json.code, 'DISCREPANCIA_ORDEN');
+
+    // 5. Resultado incierto permanece PENDIENTE
+    const uncertain = await apiRequest('/api/payments/izipay/result', {
+      method: 'POST',
+      body: await signResult('UNCERTAIN', order.monto, 'TXN-UNC-001'),
+    });
+    assert.equal(uncertain.status, 200);
+    assert.equal(uncertain.json.order.estado, 'PENDIENTE');
+
+    // 6. Resultado rechazado actualiza a RECHAZADO
+    const declined = await apiRequest('/api/payments/izipay/result', {
+      method: 'POST',
+      body: await signResult('DECLINED', order.monto, 'TXN-DEC-001'),
+    });
+    assert.equal(declined.status, 200);
+    assert.equal(declined.json.order.estado, 'RECHAZADO');
+    assert.equal(declined.json.payment.estado, 'RECHAZADO');
+
+    // 7. Resultado aprobado actualiza orden y pagos a APROBADO
+    const approved = await apiRequest('/api/payments/izipay/result', {
+      method: 'POST',
+      body: await signResult('AUTHORIZED', order.monto, 'TXN-OK-001'),
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.json.duplicate, false);
+    assert.equal(approved.json.order.estado, 'APROBADO');
+    assert.equal(approved.json.payment.estado, 'APROBADO');
+
+    // 8. Notificacion duplicada conserva estado APROBADO valido
+    const dup = await apiRequest('/api/payments/izipay/result', {
+      method: 'POST',
+      body: await signResult('DECLINED', order.monto, 'TXN-DUP-002'),
+    });
+    assert.equal(dup.status, 200);
+    assert.equal(dup.json.duplicate, true);
+    assert.equal(dup.json.order.estado, 'APROBADO');
+    assert.equal(dup.json.payment.estado, 'APROBADO');
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion: rutas alias del contrato SDD (/api/public/structure, /api/public/schedules, /api/academic/eligible-courses, /api/admin/audit-logs)', async () => {
+  const { apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const structRes = await apiRequest('/api/public/structure');
+    assert.equal(structRes.status, 200);
+    assert.equal(structRes.json.data.length, 9);
+
+    const schedRes = await apiRequest('/api/public/schedules?planId=1');
+    assert.equal(schedRes.status, 200);
+    assert.ok(Array.isArray(schedRes.json.data.sections));
+
+    const studentToken = await loginAs('202100452');
+    const eligibleRes = await apiRequest('/api/academic/eligible-courses', { token: studentToken });
+    assert.equal(eligibleRes.status, 200);
+    assert.equal(eligibleRes.headers.get('Cache-Control'), 'private, no-store');
+    assert.equal(eligibleRes.json.data.condicionAcademica, 'REGULAR');
+
+    const forbiddenAudit = await apiRequest('/api/admin/audit-logs', { token: studentToken });
+    assert.equal(forbiddenAudit.status, 403);
+
+    const adminToken = await loginAs('admin.oti');
+    const auditLogsRes = await apiRequest('/api/admin/audit-logs', { token: adminToken });
+    assert.equal(auditLogsRes.status, 200);
+    assert.ok(Array.isArray(auditLogsRes.json.logs));
   } finally {
     cleanup();
   }

@@ -40,7 +40,7 @@ export function isSeriesAllowedInSchool(serie: number, serieMaxima: CourseSeries
 export const DEFAULT_CREDIT_LIMITS = {
   regular: 22,
   excelencia: 26,
-  observado: 14,
+  observado: 12,
   minimos: 1,
 } as const;
 

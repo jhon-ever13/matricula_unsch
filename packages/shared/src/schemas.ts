@@ -136,13 +136,24 @@ export function validateSelectionInput(body: unknown): ParseResult<SelectionInpu
   return { ok: true, data: { seccionIds } };
 }
 
-export function validateConfirmEnrollmentInput(body: unknown): ParseResult<ConfirmEnrollmentInput> {
+export function validateConfirmEnrollmentInput(
+  body: unknown,
+  headerIdempotencyKey?: string | null,
+): ParseResult<ConfirmEnrollmentInput> {
   if (!isRecord(body)) return { ok: false, error: 'Cuerpo JSON inválido.' };
   const seccionIds = asPositiveIntArray(body.seccionIds);
   if (!seccionIds || seccionIds.length === 0) {
     return { ok: false, error: 'Debes seleccionar al menos una sección válida para confirmar.' };
   }
-  const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+  const bodyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+  const headerKey = typeof headerIdempotencyKey === 'string' ? headerIdempotencyKey.trim() : '';
+  if (bodyKey && headerKey && bodyKey !== headerKey) {
+    return {
+      ok: false,
+      error: 'La cabecera Idempotency-Key no coincide con idempotencyKey del cuerpo.',
+    };
+  }
+  const idempotencyKey = bodyKey || headerKey;
   if (idempotencyKey.length < 8 || idempotencyKey.length > 128) {
     return { ok: false, error: 'Falta idempotencyKey válido (8 a 128 caracteres).' };
   }

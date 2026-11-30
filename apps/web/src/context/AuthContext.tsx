@@ -64,6 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshSession]);
 
   const logout = useCallback(() => {
+    void apiClient.logout().catch(() => {});
     setStoredToken(null);
     setUser(null);
     setProfile(null);

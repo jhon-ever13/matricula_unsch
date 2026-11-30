@@ -12,7 +12,9 @@ import {
   getStudentPlanId,
   getStudentProfileById,
   getUserSessionById,
+  isTokenRevoked,
   loginWithCredentials,
+  revokeSessionToken,
 } from './modules/auth/auth.service.ts';
 import type { JwtPayload } from './modules/auth/crypto.ts';
 import { verifyJwt } from './modules/auth/crypto.ts';
@@ -29,7 +31,10 @@ import {
   validateStudentSelection,
 } from './modules/enrollment/enrollment.service.ts';
 import {
+  createPaymentOrder,
   getPaymentForStudent,
+  getPaymentOrderByIdOrNumber,
+  processIzipayResult,
   resolvePaymentAdapter,
 } from './modules/payments/payments.service.ts';
 import {
@@ -53,7 +58,11 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
     const token = authHeader.slice(7).trim();
     if (!token) return null;
     const secret = env.JWT_SECRET ?? DEFAULT_DEV_JWT_SECRET;
-    return verifyJwt(token, secret);
+    const claims = await verifyJwt(token, secret);
+    if (!claims) return null;
+    const revoked = await isTokenRevoked(env.DB, claims.jti);
+    if (revoked) return null;
+    return claims;
   }
 
   function createAppForEnv(env: Env) {
@@ -96,7 +105,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       );
     });
 
-    appRouter.get('/api/catalog/estructura', async () => {
+    const handlePublicStructure = async () => {
       const cacheKey = 'public:estructura';
       const cached = sharedCache.get(cacheKey);
       if (cached.hit) {
@@ -120,9 +129,12 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
           'X-Cache-Status': 'MISS',
         },
       );
-    });
+    };
 
-    appRouter.get('/api/catalog/public-offerings', async ({ request }) => {
+    appRouter.get('/api/catalog/estructura', handlePublicStructure);
+    appRouter.get('/api/public/structure', handlePublicStructure);
+
+    const handlePublicOfferings = async ({ request }: { request: Request }) => {
       const url = new URL(request.url);
       const planIdParam = url.searchParams.get('planId');
       const planId = planIdParam ? Number(planIdParam) : 1;
@@ -152,7 +164,10 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
           'X-Cache-Status': 'MISS',
         },
       );
-    });
+    };
+
+    appRouter.get('/api/catalog/public-offerings', handlePublicOfferings);
+    appRouter.get('/api/public/schedules', handlePublicOfferings);
 
     appRouter.post('/api/auth/login', async ({ request, clientIp }) => {
       const raw = await readJsonBody(request);
@@ -200,6 +215,46 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
           : null;
 
       return jsonResponse({ ok: true, user, profile, payment, receipt });
+    });
+
+    appRouter.post('/api/auth/logout', async ({ request, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida o expirada.');
+      }
+      await revokeSessionToken(env.DB, {
+        jti: claims.jti,
+        usuarioId: claims.sub,
+        expiresAt: claims.exp,
+        clientIp,
+      });
+      return jsonResponse({ ok: true, revoked: true });
+    });
+
+    appRouter.get('/api/academic/eligible-courses', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims || claims.estudianteId === null) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión de estudiante requerida.');
+      }
+      const profile = await getStudentProfileById(env.DB, claims.estudianteId);
+      if (!profile) {
+        return errorResponse(404, 'ESTUDIANTE_NO_ENCONTRADO', 'Perfil no encontrado.');
+      }
+      const planId = await getStudentPlanId(env.DB, claims.estudianteId);
+      const catalog = await getOfferingsCatalog(env.DB, {
+        planId,
+        approvedCourseIds: new Set(profile.aprobadosCursoIds),
+      });
+      return jsonResponse({
+        ok: true,
+        data: {
+          periodo: catalog.periodo,
+          condicionAcademica: profile.condicionAcademica,
+          creditosMinimos: profile.creditosMinimos,
+          creditosMaximos: profile.creditosMaximos,
+          sections: catalog.sections,
+        },
+      });
     });
 
     appRouter.get('/api/offerings', async ({ request }) => {
@@ -257,6 +312,81 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       return jsonResponse({ ok: true, payment });
     });
 
+    appRouter.post('/api/payments/orders', async ({ request, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims || claims.estudianteId === null) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión de estudiante requerida.');
+      }
+      const created = await createPaymentOrder(env.DB, {
+        estudianteId: claims.estudianteId,
+        usuarioId: claims.sub,
+        mode: env.IZIPAY_MODE,
+        merchantCode: env.IZIPAY_MERCHANT_CODE,
+        publicKey: env.IZIPAY_PUBLIC_KEY,
+        clientIp,
+      });
+      return jsonResponse({ ok: true, order: created.order, checkout: created.checkout }, 201);
+    });
+
+    appRouter.post('/api/payments/izipay/result', async ({ request, clientIp }) => {
+      const raw = (await readJsonBody(request)) as Record<string, unknown> | null;
+      if (!raw || typeof raw !== 'object') {
+        return errorResponse(400, 'VALIDACION_PAGO', 'Cuerpo JSON inválido.');
+      }
+      const orderNumber = typeof raw.orderNumber === 'string' ? raw.orderNumber.trim() : '';
+      const transactionId = typeof raw.transactionId === 'string' ? raw.transactionId.trim() : '';
+      const merchantCode = typeof raw.merchantCode === 'string' ? raw.merchantCode.trim() : '';
+      const amount = Number(raw.amount);
+      const currency = typeof raw.currency === 'string' ? raw.currency.trim() : '';
+      const status = typeof raw.status === 'string' ? raw.status.trim() : '';
+      const signature = typeof raw.signature === 'string' ? raw.signature.trim() : '';
+
+      if (!orderNumber || !transactionId || !merchantCode || !Number.isFinite(amount) || !currency || !status || !signature) {
+        return errorResponse(
+          400,
+          'VALIDACION_IZIPAY',
+          'Faltan campos obligatorios (orderNumber, transactionId, merchantCode, amount, currency, status, signature).',
+        );
+      }
+
+      const result = await processIzipayResult(env.DB, {
+        orderNumber,
+        transactionId,
+        merchantCode,
+        amount,
+        currency,
+        status,
+        signature,
+        hashKey: env.IZIPAY_HASH_KEY,
+        expectedMerchantCode: env.IZIPAY_MERCHANT_CODE,
+        clientIp,
+      });
+      if (!result.ok) {
+        return errorResponse(result.status, result.code, result.message);
+      }
+      return jsonResponse({
+        ok: true,
+        duplicate: result.duplicate,
+        order: result.order,
+        payment: result.payment,
+      });
+    });
+
+    appRouter.get('/api/payments/orders/:id', async ({ request, params }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      }
+      const order = await getPaymentOrderByIdOrNumber(env.DB, params.id ?? '');
+      if (!order) {
+        return errorResponse(404, 'ORDEN_NO_ENCONTRADA', 'Orden de pago no encontrada.');
+      }
+      if (claims.rol !== 'ADMIN' && order.estudianteId !== claims.estudianteId) {
+        return errorResponse(403, 'PROHIBIDO', 'No tienes permiso para consultar esta orden de pago.');
+      }
+      return jsonResponse({ ok: true, order });
+    });
+
     appRouter.post('/api/enrollments/validate', async ({ request }) => {
       const claims = await authenticate(request, env);
       if (!claims || claims.estudianteId === null) {
@@ -287,7 +417,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       }
 
       const raw = await readJsonBody(request);
-      const parsed = validateConfirmEnrollmentInput(raw);
+      const parsed = validateConfirmEnrollmentInput(raw, request.headers.get('Idempotency-Key'));
       if (!parsed.ok) {
         return errorResponse(400, 'VALIDACION_MATRICULA', parsed.error);
       }
@@ -465,7 +595,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       return jsonResponse({ ok: true });
     });
 
-    appRouter.get('/api/admin/audit', async ({ request }) => {
+    const handleAdminAudit = async ({ request }: { request: Request }) => {
       const claims = await authenticate(request, env);
       if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
       if (claims.rol !== 'ADMIN') {
@@ -473,7 +603,10 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       }
       const logs = await getAuditLogs(env.DB, 50);
       return jsonResponse({ ok: true, logs });
-    });
+    };
+
+    appRouter.get('/api/admin/audit', handleAdminAudit);
+    appRouter.get('/api/admin/audit-logs', handleAdminAudit);
 
     return appRouter;
   }

@@ -28,6 +28,9 @@ export interface Env {
   DB: D1Database;
   JWT_SECRET?: string;
   IZIPAY_MODE?: string;
+  IZIPAY_MERCHANT_CODE?: string;
+  IZIPAY_PUBLIC_KEY?: string;
+  IZIPAY_HASH_KEY?: string;
   ASSETS?: {
     fetch(request: Request): Promise<Response>;
   };

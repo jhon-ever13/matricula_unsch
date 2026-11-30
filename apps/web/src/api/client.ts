@@ -95,6 +95,11 @@ export const apiClient = {
       receipt: EnrollmentReceipt | null;
     }>('/api/auth/me'),
 
+  logout: () =>
+    requestJson<{ ok: true; revoked: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    }),
+
   getOfferings: () =>
     requestJson<{
       ok: true;
@@ -124,6 +129,7 @@ export const apiClient = {
       '/api/enrollments/confirm',
       {
         method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({ seccionIds, idempotencyKey }),
       },
     ),

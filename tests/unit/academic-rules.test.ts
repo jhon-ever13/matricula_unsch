@@ -58,12 +58,14 @@ test('parseTimeToMinutes convierte horas HH:MM correctamente', () => {
 test('getMaxCreditsForCondition y validateCreditLimits distinguen Regular vs Tercio Superior vs Observado', () => {
   assert.equal(getMaxCreditsForCondition('REGULAR'), 22);
   assert.equal(getMaxCreditsForCondition('TERCIO_SUPERIOR'), 26);
-  assert.equal(getMaxCreditsForCondition('OBSERVADO'), 14);
+  assert.equal(getMaxCreditsForCondition('OBSERVADO'), 12);
 
   assert.equal(validateCreditLimits(22, 'REGULAR').valid, true);
-  assert.equal(validateCreditLimits(24, 'REGULAR').valid, false);
-  assert.equal(validateCreditLimits(24, 'TERCIO_SUPERIOR').valid, true);
-  assert.equal(validateCreditLimits(16, 'OBSERVADO').valid, false);
+  assert.equal(validateCreditLimits(23, 'REGULAR').valid, false);
+  assert.equal(validateCreditLimits(26, 'TERCIO_SUPERIOR').valid, true);
+  assert.equal(validateCreditLimits(27, 'TERCIO_SUPERIOR').valid, false);
+  assert.equal(validateCreditLimits(12, 'OBSERVADO').valid, true);
+  assert.equal(validateCreditLimits(13, 'OBSERVADO').valid, false);
 });
 
 test('detectScheduleConflicts permite bloques contiguos y detecta solapamientos reales y curso duplicado', () => {

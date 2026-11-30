@@ -72,18 +72,46 @@ export async function confirmStudentEnrollment(
   | { ok: false; status: number; code: string; message: string; details?: unknown }
 > {
   const period = await getActivePeriod(db);
+  const normalizedSeccionIds = Array.from(new Set(params.seccionIds)).sort((a, b) => a - b);
+  const selectionFingerprint = normalizedSeccionIds.join(',');
 
-  // 1. Verificar idempotencia antes de cualquier validacion de cupos
+  // 1. Verificar idempotencia antes de cualquier validacion de cupos (ambito estudiante + periodo + huella)
   const existingByKey = await db
     .prepare(
-      `SELECT id FROM matriculas
+      `SELECT id, selection_fingerprint FROM matriculas
        WHERE idempotency_key = ? AND estudiante_id = ? AND periodo_id = ?
        LIMIT 1`,
     )
     .bind(params.idempotencyKey, params.estudianteId, period.id)
-    .first<{ id: number }>();
+    .first<{ id: number; selection_fingerprint: string }>();
 
   if (existingByKey) {
+    if (
+      existingByKey.selection_fingerprint &&
+      existingByKey.selection_fingerprint !== selectionFingerprint
+    ) {
+      await recordAudit(db, {
+        usuarioId: params.usuarioId,
+        accion: 'CONFIRMAR_MATRICULA',
+        entidad: 'matriculas',
+        entidadId: String(existingByKey.id),
+        resultado: 'RECHAZO',
+        detalle: {
+          code: 'IDEMPOTENCY_CONFLICT',
+          idempotencyKey: params.idempotencyKey,
+          expectedFingerprint: existingByKey.selection_fingerprint,
+          receivedFingerprint: selectionFingerprint,
+        },
+        ipOrigen: params.clientIp,
+      });
+      return {
+        ok: false,
+        status: 409,
+        code: 'IDEMPOTENCY_CONFLICT',
+        message: 'La clave de idempotencia ya fue utilizada con una selección diferente de secciones.',
+      };
+    }
+
     const receipt = await getEnrollmentReceiptByStudent(db, params.estudianteId);
     if (receipt) {
       return { ok: true, status: 200, idempotentReplay: true, receipt };
@@ -188,8 +216,8 @@ export async function confirmStudentEnrollment(
   const statements = [
     db
       .prepare(
-        `INSERT INTO matriculas (codigo_verificacion, estudiante_id, periodo_id, estado, total_creditos, idempotency_key)
-         VALUES (?, ?, ?, 'CONFIRMADA', ?, ?)`,
+        `INSERT INTO matriculas (codigo_verificacion, estudiante_id, periodo_id, estado, total_creditos, idempotency_key, selection_fingerprint)
+         VALUES (?, ?, ?, 'CONFIRMADA', ?, ?, ?)`,
       )
       .bind(
         codigoVerificacion,
@@ -197,6 +225,7 @@ export async function confirmStudentEnrollment(
         period.id,
         validation.totalCredits,
         params.idempotencyKey,
+        selectionFingerprint,
       ),
     ...sections.map((sec) =>
       db
@@ -211,9 +240,14 @@ export async function confirmStudentEnrollment(
       db
         .prepare(
           `INSERT INTO detalle_matricula (matricula_id, seccion_id, creditos, vez_matricula)
-           VALUES ((SELECT id FROM matriculas WHERE idempotency_key = ?), ?, ?, 1)`,
+           VALUES (
+             (SELECT id FROM matriculas WHERE estudiante_id = ? AND periodo_id = ? AND idempotency_key = ?),
+             (SELECT id FROM secciones WHERE id = ? AND activa = 1),
+             ?,
+             1
+           )`,
         )
-        .bind(params.idempotencyKey, sec.id, sec.creditos),
+        .bind(params.estudianteId, period.id, params.idempotencyKey, sec.id, sec.creditos),
     ),
     db
       .prepare(
@@ -224,7 +258,8 @@ export async function confirmStudentEnrollment(
         params.usuarioId,
         codigoVerificacion,
         JSON.stringify({
-          seccionIds: params.seccionIds,
+          seccionIds: normalizedSeccionIds,
+          selectionFingerprint,
           totalCreditos: validation.totalCredits,
         }),
         params.clientIp,
@@ -237,9 +272,30 @@ export async function confirmStudentEnrollment(
     const rawMsg = err instanceof Error ? err.message : String(err);
 
     if (rawMsg.includes('idempotency_key')) {
-      const receipt = await getEnrollmentReceiptByStudent(db, params.estudianteId);
-      if (receipt) {
-        return { ok: true, status: 200, idempotentReplay: true, receipt };
+      const concurrent = await db
+        .prepare(
+          `SELECT id, selection_fingerprint FROM matriculas
+           WHERE idempotency_key = ? AND estudiante_id = ? AND periodo_id = ?
+           LIMIT 1`,
+        )
+        .bind(params.idempotencyKey, params.estudianteId, period.id)
+        .first<{ id: number; selection_fingerprint: string }>();
+      if (concurrent) {
+        if (
+          concurrent.selection_fingerprint &&
+          concurrent.selection_fingerprint !== selectionFingerprint
+        ) {
+          return {
+            ok: false,
+            status: 409,
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'La clave de idempotencia ya fue utilizada con una selección diferente de secciones.',
+          };
+        }
+        const receipt = await getEnrollmentReceiptByStudent(db, params.estudianteId);
+        if (receipt) {
+          return { ok: true, status: 200, idempotentReplay: true, receipt };
+        }
       }
     }
 
@@ -261,14 +317,19 @@ export async function confirmStudentEnrollment(
       };
     }
 
-    // Violacion CHECK (vacantes_ocupadas <= capacidad_maxima) -> rollback atomico ejecutado
+    // Violacion CHECK (vacantes_ocupadas <= capacidad_maxima) o guarda activa = 1 -> rollback atomico ejecutado
     await recordAudit(db, {
       usuarioId: params.usuarioId,
       accion: 'CONFIRMAR_MATRICULA',
       entidad: 'secciones',
-      entidadId: params.seccionIds.join(','),
+      entidadId: normalizedSeccionIds.join(','),
       resultado: 'RECHAZO',
-      detalle: { code: 'SECCION_SIN_VACANTES', motivo: 'Concurrencia en última vacante', rawMsg },
+      detalle: {
+        code: 'SECCION_SIN_VACANTES',
+        aliasCode: 'VACANTES_AGOTADAS',
+        motivo: 'Concurrencia en última vacante o sección inactiva',
+        rawMsg,
+      },
       ipOrigen: params.clientIp,
     });
 
@@ -278,10 +339,15 @@ export async function confirmStudentEnrollment(
       code: 'SECCION_SIN_VACANTES',
       message:
         'Una o más secciones se quedaron sin vacantes durante la confirmación. Ningún cupo fue descontado.',
+      details: { aliasCode: 'VACANTES_AGOTADAS' },
     };
   }
 
-  cache.invalidateOfferingsCache();
+  try {
+    cache.invalidateOfferingsCache();
+  } catch {
+    // Una falla de cache se trata por separado del exito persistido de matricula (SDD §4)
+  }
   const receipt = await getEnrollmentReceiptByStudent(db, params.estudianteId);
   if (!receipt) {
     throw new Error('La matrícula se confirmó pero no se pudo construir la constancia.');
