@@ -11,13 +11,20 @@
   "scripts": {
     "db:generate-seed": "node scripts/generate-curriculos-seed.mjs",
     "db:reset": "node scripts/db-reset.mjs",
+    "check:boundaries": "node scripts/check-module-boundaries.mjs",
     "dev:quick": "node apps/api/src/node-server.ts",
     "dev": "concurrently -n API,WEB -c magenta,cyan \"npm run dev -w @unsch/api\" \"npm run dev -w @unsch/web\"",
-    "build": "npm run typecheck && npm run build -w @unsch/web && npm run build -w @unsch/api",
+    "build": "npm run check:boundaries && npm run typecheck && npm run build -w @unsch/web && npm run build -w @unsch/api",
     "typecheck": "npm run typecheck -w @unsch/shared && npm run typecheck -w @unsch/api && npm run typecheck -w @unsch/web",
     "test": "node --test tests/unit/academic-rules.test.ts tests/integration/api-enrollment.test.ts",
     "test:e2e": "playwright test",
-    "test:load": "node scripts/run-load-test.mjs"
+    "test:load": "node scripts/run-load-test.mjs",
+    "cf:dev": "npm run dev:cf -w @unsch/api",
+    "cf:d1:migrate:local": "npx wrangler d1 migrations apply matricula-unsch-db --local --config apps/api/wrangler.jsonc",
+    "cf:d1:migrate:remote": "npx wrangler d1 migrations apply matricula-unsch-db --remote --config apps/api/wrangler.jsonc",
+    "cf:d1:seed:local": "npx wrangler d1 execute matricula-unsch-db --local --file=database/seed/0001_seed_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute matricula-unsch-db --local --file=database/seed/0002_seed_estructura_unsch.sql --config apps/api/wrangler.jsonc",
+    "cf:d1:seed:remote": "npx wrangler d1 execute matricula-unsch-db --remote --file=database/seed/0001_seed_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute matricula-unsch-db --remote --file=database/seed/0002_seed_estructura_unsch.sql --config apps/api/wrangler.jsonc",
+    "cf:deploy": "npm run check:boundaries && npm test && npm run deploy:cf -w @unsch/api"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.1",

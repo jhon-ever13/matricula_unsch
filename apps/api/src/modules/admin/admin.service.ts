@@ -110,7 +110,8 @@ export async function getAdminOverview(
   }
 
   const courseSql = `SELECT c.id, c.codigo, COALESCE(pc.nombre_asignatura, c.nombre) AS nombre,
-                            pc.creditos, pc.ciclo, pc.serie, pc.paridad_semestre, pc.tipo, pc.plan_id
+                            pc.creditos, pc.ciclo, pc.serie, pc.paridad_semestre, pc.tipo,
+                            pc.area_curricular, pc.es_no_exonerable, pc.creditos_requisito, pc.plan_id
                      FROM cursos c
                      JOIN plan_cursos pc ON pc.curso_id = c.id
                      WHERE ${courseWhere.join(' AND ')}
@@ -127,6 +128,9 @@ export async function getAdminOverview(
     serie: CourseSeries;
     paridad_semestre: SemesterParity;
     tipo: CourseType;
+    area_curricular: string;
+    es_no_exonerable: number;
+    creditos_requisito: number;
     plan_id: number;
   }>();
 
@@ -193,6 +197,9 @@ export async function getAdminOverview(
       serie: r.serie,
       paridadSemestre: r.paridad_semestre,
       tipo: r.tipo,
+      areaCurricular: r.area_curricular,
+      esNoExonerable: r.es_no_exonerable === 1,
+      creditosRequisito: r.creditos_requisito,
       planId: r.plan_id,
     })),
     secciones: catalog.sections,
@@ -440,10 +447,19 @@ export async function updateSectionCapacityAdmin(
     };
   }
 
-  await db
-    .prepare('UPDATE secciones SET capacidad_maxima = ? WHERE id = ?')
-    .bind(params.capacidadMaxima, params.seccionId)
+  const upd = await db
+    .prepare('UPDATE secciones SET capacidad_maxima = ? WHERE id = ? AND ? >= vacantes_ocupadas')
+    .bind(params.capacidadMaxima, params.seccionId, params.capacidadMaxima)
     .run();
+
+  if ((upd.meta?.changes ?? 0) === 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'CAPACIDAD_MENOR_OCUPADAS',
+      message: `No puedes reducir la capacidad a ${params.capacidadMaxima} por debajo de la ocupación vigente.`,
+    };
+  }
 
   await recordAudit(db, {
     usuarioId: params.usuarioId,
@@ -531,4 +547,445 @@ export async function getAuditLogs(db: D1Database, limit = 40): Promise<AuditLog
     ipOrigen: r.ip_origen,
     createdAt: r.created_at,
   }));
+}
+
+/**
+ * CU-09: Consultar auditoria paginada con cursor y filtros
+ */
+export async function getAuditLogsPaginated(
+  db: D1Database,
+  params: {
+    limit?: number;
+    cursor?: number | null;
+    accion?: string | null;
+    entidad?: string | null;
+    resultado?: string | null;
+  },
+): Promise<{ logs: AuditLogEntry[]; nextCursor: number | null }> {
+  const limit = Math.min(Math.max(params.limit ?? 25, 1), 100);
+  const where: string[] = [];
+  const binds: Array<string | number> = [];
+
+  if (params.cursor !== undefined && params.cursor !== null) {
+    where.push('a.id < ?');
+    binds.push(params.cursor);
+  }
+  if (params.accion) {
+    where.push('a.accion = ?');
+    binds.push(params.accion);
+  }
+  if (params.entidad) {
+    where.push('a.entidad = ?');
+    binds.push(params.entidad);
+  }
+  if (params.resultado) {
+    where.push('a.resultado = ?');
+    binds.push(params.resultado);
+  }
+
+  const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+  const res = await db
+    .prepare(
+      `SELECT a.id, a.usuario_id, u.username, a.accion, a.entidad, a.entidad_id,
+              a.resultado, a.detalle_json, a.ip_origen, a.created_at
+       FROM auditoria a
+       LEFT JOIN usuarios u ON u.id = a.usuario_id
+       ${whereClause}
+       ORDER BY a.id DESC
+       LIMIT ?`,
+    )
+    .bind(...binds, limit + 1)
+    .all<{
+      id: number;
+      usuario_id: number | null;
+      username: string | null;
+      accion: string;
+      entidad: string;
+      entidad_id: string | null;
+      resultado: 'EXITO' | 'RECHAZO' | 'ERROR';
+      detalle_json: string;
+      ip_origen: string;
+      created_at: string;
+    }>();
+
+  const hasMore = res.results.length > limit;
+  const slice = hasMore ? res.results.slice(0, limit) : res.results;
+  const logs: AuditLogEntry[] = slice.map((r) => ({
+    id: r.id,
+    usuarioId: r.usuario_id,
+    username: r.username,
+    accion: r.accion,
+    entidad: r.entidad,
+    entidadId: r.entidad_id,
+    resultado: r.resultado,
+    detalleJson: r.detalle_json,
+    ipOrigen: r.ip_origen,
+    createdAt: r.created_at,
+  }));
+
+  return {
+    logs,
+    nextCursor: hasMore && logs.length > 0 ? logs[logs.length - 1]!.id : null,
+  };
+}
+
+/**
+ * CU-07: Gestionar periodos academicos (crear en CONFIGURACION, activar, cerrar)
+ */
+export async function listPeriodsAdmin(db: D1Database) {
+  const res = await db
+    .prepare(
+      `SELECT id, codigo, nombre, fecha_inicio, fecha_fin, estado, fase
+       FROM periodos_academicos
+       ORDER BY id DESC`,
+    )
+    .all<{
+      id: number;
+      codigo: string;
+      nombre: string;
+      fecha_inicio: string;
+      fecha_fin: string;
+      estado: 'PLANIFICADO' | 'CONFIGURACION' | 'ACTIVO' | 'CERRADO';
+      fase: string;
+    }>();
+
+  return res.results.map((r) => ({
+    id: r.id,
+    codigo: r.codigo,
+    nombre: r.nombre,
+    fechaInicio: r.fecha_inicio,
+    fechaFin: r.fecha_fin,
+    estado: r.estado,
+    fase: r.fase,
+  }));
+}
+
+export async function createPeriodAdmin(
+  db: D1Database,
+  params: {
+    usuarioId: number;
+    codigo: string;
+    nombre: string;
+    fechaInicio: string;
+    fechaFin: string;
+    fase?: string;
+    clientIp: string;
+  },
+): Promise<
+  | { ok: true; periodId: number; codigo: string; estado: string }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const codigo = params.codigo.trim().toUpperCase();
+  const nombre = params.nombre.trim();
+  if (codigo.length < 4 || nombre.length < 4) {
+    return { ok: false, status: 400, code: 'VALIDACION_PERIODO', message: 'Código y nombre del periodo son obligatorios.' };
+  }
+  if (!params.fechaInicio || !params.fechaFin || params.fechaInicio >= params.fechaFin) {
+    return { ok: false, status: 400, code: 'FECHAS_INVALIDAS', message: 'La fecha de inicio debe ser anterior a la fecha de fin.' };
+  }
+
+  const dup = await db
+    .prepare('SELECT id FROM periodos_academicos WHERE codigo = ? LIMIT 1')
+    .bind(codigo)
+    .first<{ id: number }>();
+  if (dup) {
+    return { ok: false, status: 409, code: 'PERIODO_DUPLICADO', message: `Ya existe un periodo con el código ${codigo}.` };
+  }
+
+  const ins = await db
+    .prepare(
+      `INSERT INTO periodos_academicos (codigo, nombre, fecha_inicio, fecha_fin, estado, fase)
+       VALUES (?, ?, ?, ?, 'CONFIGURACION', ?)`,
+    )
+    .bind(codigo, nombre, params.fechaInicio, params.fechaFin, params.fase?.trim() || 'Fase Regular')
+    .run();
+
+  const periodId = Number(ins.meta.last_row_id);
+  await recordAudit(db, {
+    usuarioId: params.usuarioId,
+    accion: 'CREAR_PERIODO',
+    entidad: 'periodos_academicos',
+    entidadId: codigo,
+    resultado: 'EXITO',
+    detalle: { periodId, codigo, estado: 'CONFIGURACION' },
+    ipOrigen: params.clientIp,
+  });
+
+  return { ok: true, periodId, codigo, estado: 'CONFIGURACION' };
+}
+
+export async function updatePeriodStatusAdmin(
+  db: D1Database,
+  cache: SelectiveCacheService,
+  params: {
+    usuarioId: number;
+    periodId: number;
+    estado: 'CONFIGURACION' | 'ACTIVO' | 'CERRADO';
+    clientIp: string;
+  },
+): Promise<
+  | { ok: true; periodId: number; anterior: string; nuevo: string }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const current = await db
+    .prepare('SELECT id, codigo, estado FROM periodos_academicos WHERE id = ? LIMIT 1')
+    .bind(params.periodId)
+    .first<{ id: number; codigo: string; estado: string }>();
+
+  if (!current) {
+    return { ok: false, status: 404, code: 'PERIODO_NO_ENCONTRADO', message: 'Periodo académico no encontrado.' };
+  }
+
+  // Transiciones validas segun CU-07: CONFIGURACION/PLANIFICADO -> ACTIVO -> CERRADO
+  const validTransitions: Record<string, string[]> = {
+    PLANIFICADO: ['CONFIGURACION', 'ACTIVO'],
+    CONFIGURACION: ['ACTIVO'],
+    ACTIVO: ['CERRADO'],
+    CERRADO: [],
+  };
+  const allowed = validTransitions[current.estado] ?? [];
+  if (!allowed.includes(params.estado)) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'TRANSICION_PERIODO_INVALIDA',
+      message: `No se permite cambiar el periodo ${current.codigo} de ${current.estado} a ${params.estado}.`,
+    };
+  }
+
+  if (params.estado === 'ACTIVO') {
+    await db
+      .prepare(`UPDATE periodos_academicos SET estado = 'CERRADO' WHERE estado = 'ACTIVO' AND id != ?`)
+      .bind(params.periodId)
+      .run();
+  }
+
+  await db
+    .prepare('UPDATE periodos_academicos SET estado = ? WHERE id = ?')
+    .bind(params.estado, params.periodId)
+    .run();
+
+  await recordAudit(db, {
+    usuarioId: params.usuarioId,
+    accion: 'CAMBIAR_ESTADO_PERIODO',
+    entidad: 'periodos_academicos',
+    entidadId: current.codigo,
+    resultado: 'EXITO',
+    detalle: { anterior: current.estado, posterior: params.estado },
+    ipOrigen: params.clientIp,
+  });
+
+  cache.clearAll();
+  return { ok: true, periodId: params.periodId, anterior: current.estado, nuevo: params.estado };
+}
+
+/**
+ * RF-16 / CU-10: Gestion de ventanas de matricula por grupo/cohorte en America/Lima
+ */
+export async function listWindowsAdmin(db: D1Database, periodoId?: number | null) {
+  const period = periodoId ? { id: periodoId } : await getActivePeriod(db);
+  const res = await db
+    .prepare(
+      `SELECT id, periodo_id, condicion_academica, cohorte, inicio_iso, cierre_iso, habilitada_oti, updated_at
+       FROM ventanas_matricula
+       WHERE periodo_id = ?
+       ORDER BY id ASC`,
+    )
+    .bind(period.id)
+    .all<{
+      id: number;
+      periodo_id: number;
+      condicion_academica: 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
+      cohorte: 'REGULAR' | 'INGRESANTE';
+      inicio_iso: string;
+      cierre_iso: string;
+      habilitada_oti: number;
+      updated_at: string;
+    }>();
+
+  return res.results.map((r) => ({
+    id: r.id,
+    periodoId: r.periodo_id,
+    condicionAcademica: r.condicion_academica,
+    cohorte: r.cohorte,
+    inicioIso: r.inicio_iso,
+    cierreIso: r.cierre_iso,
+    habilitadaOti: r.habilitada_oti === 1,
+    updatedAt: r.updated_at,
+  }));
+}
+
+export async function upsertWindowAdmin(
+  db: D1Database,
+  params: {
+    usuarioId: number;
+    periodoId?: number;
+    condicionAcademica: 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
+    cohorte?: 'REGULAR' | 'INGRESANTE';
+    inicioIso: string;
+    cierreIso: string;
+    habilitadaOti: boolean;
+    clientIp: string;
+  },
+): Promise<
+  | { ok: true; periodoId: number; condicionAcademica: string; cohorte: string; habilitadaOti: boolean }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const startMs = Date.parse(params.inicioIso);
+  const endMs = Date.parse(params.cierreIso);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'VENTANA_FECHAS_INVALIDAS',
+      message: 'La fecha/hora de inicio debe ser estrictamente anterior al cierre (formato ISO con zona -05:00).',
+    };
+  }
+  const period = params.periodoId ? { id: params.periodoId } : await getActivePeriod(db);
+  const cohorte = params.cohorte ?? 'REGULAR';
+  const habilitada = params.habilitadaOti ? 1 : 0;
+
+  await db
+    .prepare(
+      `INSERT INTO ventanas_matricula (periodo_id, condicion_academica, cohorte, inicio_iso, cierre_iso, habilitada_oti, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(periodo_id, condicion_academica, cohorte)
+       DO UPDATE SET inicio_iso = excluded.inicio_iso,
+                     cierre_iso = excluded.cierre_iso,
+                     habilitada_oti = excluded.habilitada_oti,
+                     updated_at = datetime('now')`,
+    )
+    .bind(period.id, params.condicionAcademica, cohorte, params.inicioIso, params.cierreIso, habilitada)
+    .run();
+
+  await recordAudit(db, {
+    usuarioId: params.usuarioId,
+    accion: 'CONFIGURAR_VENTANA_MATRICULA',
+    entidad: 'ventanas_matricula',
+    entidadId: `${period.id}:${params.condicionAcademica}:${cohorte}`,
+    resultado: 'EXITO',
+    detalle: {
+      inicioIso: params.inicioIso,
+      cierreIso: params.cierreIso,
+      habilitadaOti: params.habilitadaOti,
+    },
+    ipOrigen: params.clientIp,
+  });
+
+  return {
+    ok: true,
+    periodoId: period.id,
+    condicionAcademica: params.condicionAcademica,
+    cohorte,
+    habilitadaOti: params.habilitadaOti,
+  };
+}
+
+/**
+ * RF-20 / CU-14: Politicas academicas versionadas por periodo, plan y condicion
+ */
+export async function listPoliciesAdmin(db: D1Database, periodoId?: number | null) {
+  const period = periodoId ? { id: periodoId } : await getActivePeriod(db);
+  const res = await db
+    .prepare(
+      `SELECT id, periodo_id, plan_id, condicion_academica, max_creditos, version, vigente, created_at
+       FROM politicas_academicas
+       WHERE periodo_id = ?
+       ORDER BY condicion_academica ASC, version DESC`,
+    )
+    .bind(period.id)
+    .all<{
+      id: number;
+      periodo_id: number;
+      plan_id: number | null;
+      condicion_academica: 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
+      max_creditos: number;
+      version: number;
+      vigente: number;
+      created_at: string;
+    }>();
+
+  return res.results.map((r) => ({
+    id: r.id,
+    periodoId: r.periodo_id,
+    planId: r.plan_id,
+    condicionAcademica: r.condicion_academica,
+    maxCreditos: r.max_creditos,
+    version: r.version,
+    vigente: r.vigente === 1,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function createPolicyAdmin(
+  db: D1Database,
+  params: {
+    usuarioId: number;
+    periodoId?: number;
+    planId?: number | null;
+    condicionAcademica: 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
+    maxCreditos: number;
+    clientIp: string;
+  },
+): Promise<
+  | { ok: true; policyId: number; version: number; maxCreditos: number }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  if (!Number.isInteger(params.maxCreditos) || params.maxCreditos < 1 || params.maxCreditos > 30) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'POLITICA_CREDITOS_INVALIDA',
+      message: 'maxCreditos debe ser un entero entre 1 y 30.',
+    };
+  }
+  const period = params.periodoId ? { id: params.periodoId } : await getActivePeriod(db);
+  const planId = params.planId ?? null;
+
+  const latest = await db
+    .prepare(
+      `SELECT COALESCE(MAX(version), 0) AS max_ver
+       FROM politicas_academicas
+       WHERE periodo_id = ? AND condicion_academica = ? AND ((plan_id IS NULL AND ? IS NULL) OR plan_id = ?)`,
+    )
+    .bind(period.id, params.condicionAcademica, planId, planId)
+    .first<{ max_ver: number }>();
+
+  const nextVersion = (latest?.max_ver ?? 0) + 1;
+
+  await db
+    .prepare(
+      `UPDATE politicas_academicas
+       SET vigente = 0
+       WHERE periodo_id = ? AND condicion_academica = ? AND ((plan_id IS NULL AND ? IS NULL) OR plan_id = ?)`,
+    )
+    .bind(period.id, params.condicionAcademica, planId, planId)
+    .run();
+
+  const ins = await db
+    .prepare(
+      `INSERT INTO politicas_academicas (periodo_id, plan_id, condicion_academica, max_creditos, version, vigente)
+       VALUES (?, ?, ?, ?, ?, 1)`,
+    )
+    .bind(period.id, planId, params.condicionAcademica, params.maxCreditos, nextVersion)
+    .run();
+
+  const policyId = Number(ins.meta.last_row_id);
+  await recordAudit(db, {
+    usuarioId: params.usuarioId,
+    accion: 'PUBLICAR_POLITICA_ACADEMICA',
+    entidad: 'politicas_academicas',
+    entidadId: String(policyId),
+    resultado: 'EXITO',
+    detalle: {
+      periodoId: period.id,
+      planId,
+      condicionAcademica: params.condicionAcademica,
+      maxCreditos: params.maxCreditos,
+      version: nextVersion,
+    },
+    ipOrigen: params.clientIp,
+  });
+
+  return { ok: true, policyId, version: nextVersion, maxCreditos: params.maxCreditos };
 }

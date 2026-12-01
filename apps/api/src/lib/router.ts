@@ -2,6 +2,7 @@ export interface RouteContext {
   request: Request;
   params: Record<string, string>;
   clientIp: string;
+  requestId: string;
 }
 
 export type RouteHandler = (ctx: RouteContext) => Promise<Response>;
@@ -20,6 +21,7 @@ export function jsonResponse(
   const headers = new Headers({
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'private, no-store',
+    Vary: 'Authorization, Cookie',
     ...extraHeaders,
   });
   return new Response(JSON.stringify(data), { status, headers });
@@ -62,14 +64,23 @@ export class WebRouter {
     this.on('PATCH', path, handler);
   }
 
+  put(path: string, handler: RouteHandler): void {
+    this.on('PUT', path, handler);
+  }
+
   async dispatch(request: Request, clientIp = '127.0.0.1'): Promise<Response> {
+    const requestId = request.headers.get('X-Request-Id')?.trim() || crypto.randomUUID();
+    const startedAt = Date.now();
+
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
         headers: {
           'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+          'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key,X-Request-Id',
+          'Access-Control-Expose-Headers': 'X-Request-Id,X-Cache-Status,Server-Timing',
+          'X-Request-Id': requestId,
         },
       });
     }
@@ -99,9 +110,13 @@ export class WebRouter {
 
       if (matched) {
         try {
-          const response = await route.handler({ request, params, clientIp });
+          const response = await route.handler({ request, params, clientIp, requestId });
           const headers = new Headers(response.headers);
+          const durationMs = Date.now() - startedAt;
           headers.set('Access-Control-Allow-Origin', '*');
+          headers.set('Access-Control-Expose-Headers', 'X-Request-Id,X-Cache-Status,Server-Timing');
+          headers.set('X-Request-Id', requestId);
+          headers.set('Server-Timing', `app;dur=${durationMs}`);
           return new Response(response.body, {
             status: response.status,
             statusText: response.statusText,
@@ -109,11 +124,19 @@ export class WebRouter {
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Error interno del servidor.';
-          return errorResponse(500, 'INTERNAL_ERROR', message);
+          const errRes = errorResponse(500, 'INTERNAL_ERROR', message, { requestId });
+          const headers = new Headers(errRes.headers);
+          headers.set('X-Request-Id', requestId);
+          return new Response(errRes.body, { status: errRes.status, headers });
         }
       }
     }
 
-    return errorResponse(404, 'NOT_FOUND', `Ruta no encontrada: ${method} ${url.pathname}`);
+    const notFound = errorResponse(404, 'NOT_FOUND', `Ruta no encontrada: ${method} ${url.pathname}`, {
+      requestId,
+    });
+    const headers = new Headers(notFound.headers);
+    headers.set('X-Request-Id', requestId);
+    return new Response(notFound.body, { status: notFound.status, headers });
   }
 }

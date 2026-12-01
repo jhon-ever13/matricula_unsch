@@ -25,6 +25,7 @@ const state = {
   admSerieFilter: null,
   admCourseSearch: '',
   admSecSelectedCursoId: null,
+  admActiveTab: 'secciones',
   showFacultiesGrid: false,
   flashError: null,
   flashSuccess: null,
@@ -367,89 +368,67 @@ function renderScheduleGrid(sections, conflictIds = new Set()) {
 }
 
 function renderPortal() {
-  const services = [
-    { name: 'Aula Virtual', sub: 'Plataforma Moodle UNSCH', icon: 'laptop_chromebook', cat: 'pregrado' },
-    { name: 'Intranet', sub: 'Historial y Notas', icon: 'devices', cat: 'pregrado', route: '/estudiante' },
-    { name: 'Matrícula', sub: 'Inscripción 2025-I', icon: 'assignment_turned_in', cat: 'pregrado', route: '/matricula', featured: true },
-    { name: 'Gestión Docente', sub: 'Registro y Asistencia', icon: 'groups', cat: 'pregrado' },
-    { name: 'Investigación', sub: 'Proyectos y Repositorio', icon: 'biotech', cat: 'pregrado' },
-    { name: 'Tutoría', sub: 'Acompañamiento', icon: 'co_present', cat: 'pregrado' },
-    { name: 'Bolsa de Trabajo', sub: 'Pasantías y Prácticas', icon: 'work_history', cat: 'pregrado' },
-    { name: 'Trámite Doc.', sub: 'Expedientes virtuales', icon: 'folder_shared', cat: 'pregrado' },
-    { name: 'Admisión', sub: 'Convocatorias y CEPRE', icon: 'badge', cat: 'produccion' },
-    { name: 'Grados y Títulos', sub: 'Bachiller y Licenciatura', icon: 'school', cat: 'pregrado' },
-    { name: 'Bienestar Univ.', sub: 'Salud y Deportes', icon: 'monitor_heart', cat: 'pregrado' },
-    { name: 'Comedor Univ.', sub: 'Reserva de Raciones', icon: 'restaurant', cat: 'pregrado' },
-    { name: 'Pagos en Línea', sub: 'Validación y Simulador', icon: 'payments', cat: 'administrativa', route: '/pagos' },
-    { name: 'Centro de Idiomas', sub: 'Inglés, Quechua, Francés', icon: 'translate', cat: 'produccion' },
-    { name: 'Panel OTI', sub: 'Gestión Oferta y Vacantes', icon: 'admin_panel_settings', cat: 'administrativa', route: '/admin' },
-    { name: 'Escuela Posgrado', sub: 'Maestrías y Doctorados', icon: 'workspace_premium', cat: 'posgrado' },
+  const quickModules = [
+    { name: 'Matrícula 2025-I', icon: 'assignment_turned_in', route: '/matricula', featured: true },
+    { name: 'Mi Ficha', icon: 'badge', route: '/estudiante' },
+    { name: 'Pagos', icon: 'payments', route: '/pagos' },
+    { name: 'Constancia', icon: 'verified', route: '/constancia' },
+    { name: 'Panel OTI', icon: 'admin_panel_settings', route: '/admin' },
+    { name: 'Aula Virtual', icon: 'laptop_chromebook' },
   ];
 
-  const q = state.serviceSearch.trim().toLowerCase();
-  const visible = services.filter((s) =>
-    q ? `${s.name} ${s.sub}`.toLowerCase().includes(q) : state.activeTab === 'pregrado' || s.cat === state.activeTab,
-  );
+  const demoAccounts = [
+    { id: '202100452', label: 'Regular', code: '202100452', badge: '22 cr.', icon: 'school' },
+    { id: '202001108', label: 'Tercio Sup.', code: '202001108', badge: '26 cr.', icon: 'workspace_premium' },
+    { id: '202200890', label: 'Pago Pend.', code: '202200890', badge: 'Simular', icon: 'payments' },
+    { id: 'admin.oti', label: 'Admin OTI', code: 'admin.oti', badge: 'OTI', icon: 'admin_panel_settings' },
+  ];
 
   return `
-  <!-- Hero Banner -->
-  <section class="relative w-full bg-granate-deep overflow-hidden">
-    <div class="absolute inset-0 bg-cover bg-center mix-blend-overlay opacity-30 transform scale-105" style="background-image:url('https://lh3.googleusercontent.com/aida-public/AB6AXuDxxgIXpdzpItfUdGda5hnxT0FddB34FtQMFsjM4DtE7jfzuqN4y5uSiqk_zxDD5ZOFGHiPZIyc6yyKGBger1ZSZY7KIKE0cRd0fHiX-c7frtpXS9J8PBChtkTVo7ieKuCiHw60GSbz--HLy19jc1dRW2aOouGhynETxhGtVAo8klZAeCZx2_ha6yVpfOR0DRBiwn_HP8eaIVOCAx5eUqsEs_1Sme9gmYwkVjHGRg')"></div>
-    <img src="/logo-unsch.png" alt="" class="hidden lg:block absolute right-10 -bottom-8 w-64 h-64 object-contain opacity-10 pointer-events-none select-none" />
-    <div class="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-secondary-container/15 blur-3xl pointer-events-none"></div>
-    <div class="absolute -bottom-20 -left-20 w-80 h-80 rounded-full bg-primary/40 blur-2xl pointer-events-none"></div>
-
-    <div class="relative max-w-7xl mx-auto px-4 lg:px-8 py-10 text-white">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div class="flex flex-col gap-2 max-w-3xl">
-          <div class="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full bg-primary-container/90 backdrop-blur-sm shadow-sm border border-white/10">
-            <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse"></span>
-            <span class="text-xs text-secondary-fixed tracking-wide font-semibold uppercase">Proceso de Matrícula 2025-I Vigente</span>
-            <span class="text-[11px] text-primary-fixed-dim px-1.5 py-0.5 rounded bg-black/25">Fase Regular</span>
-          </div>
-          <h1 class="text-3xl lg:text-[40px] lg:leading-[48px] font-bold tracking-tight mt-1">
-            Portal de Matrícula y Servicios Académicos
-          </h1>
-          <p class="text-base text-surface-container-high max-w-2xl leading-relaxed">
-            Plataforma central unificada para estudiantes, docentes y personal institucional de la Universidad Nacional de San Cristóbal de Huamanga.
-          </p>
+  <!-- Hero Compacto -->
+  <section class="relative w-full bg-gradient-to-r from-granate-deep via-primary-container to-primary overflow-hidden">
+    <img src="/logo-unsch.png" alt="" class="hidden lg:block absolute right-10 -bottom-10 w-52 h-52 object-contain opacity-10 pointer-events-none select-none" />
+    <div class="relative max-w-7xl mx-auto px-4 lg:px-8 py-6 lg:py-8 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div class="flex flex-col gap-1.5">
+        <div class="inline-flex items-center gap-2 self-start px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-secondary-fixed">
+          <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse"></span>
+          <span>Semestre 2025-I • Fase Regular</span>
         </div>
+        <h1 class="text-2xl lg:text-3xl font-bold tracking-tight m-0">
+          Portal de Matrícula y Servicios Académicos
+        </h1>
+      </div>
 
-        <div class="hidden md:flex items-center gap-4 p-4 rounded-xl bg-white/10 backdrop-blur-md self-start lg:self-center shadow-lg border border-white/15">
-          <div class="w-12 h-12 rounded-lg bg-secondary-container/20 flex items-center justify-center text-secondary-fixed">
-            <span class="material-symbols-outlined text-[28px]">verified</span>
-          </div>
-          <div class="flex flex-col">
-            <span class="text-[11px] text-secondary-fixed uppercase tracking-wider font-semibold">Servidores Académicos</span>
-            <span class="text-base text-white font-bold">100% Operativo</span>
-            <span class="text-[11px] text-surface-variant tabular-nums">${
-              state.portalStats
-                ? `${state.portalStats.totalSecciones} secciones • ${state.portalStats.vacantesDisponibles} cupos disp.`
-                : 'Conexión cifrada institucional'
-            }</span>
-          </div>
+      <div class="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 self-start md:self-center">
+        <span class="material-symbols-outlined text-secondary-fixed text-[24px]">verified</span>
+        <div class="flex flex-col leading-tight">
+          <span class="text-xs font-bold text-white">Sistema Operativo</span>
+          <span class="text-[11px] text-white/80 tabular-nums">${
+            state.portalStats
+              ? `${state.portalStats.totalSecciones} secciones • ${state.portalStats.vacantesDisponibles} cupos`
+              : 'UNSCH • Ayacucho'
+          }</span>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Main Two-Column Content -->
-  <section id="servicios" class="max-w-7xl mx-auto px-4 lg:px-8 py-9 w-full">
+  <!-- Contenido Principal Limpio -->
+  <section id="servicios" class="max-w-7xl mx-auto px-4 lg:px-8 py-8 w-full">
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <!-- LEFT COLUMN (4 Cols): Login + Helpdesk -->
-      <div class="lg:col-span-4 w-full flex flex-col gap-6 lg:sticky lg:top-24">
-        <div class="card-elevated p-6 shadow-xl relative overflow-hidden">
-          <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-primary via-secondary to-primary"></div>
+      <!-- IZQUIERDA (5 cols): Acceso Institucional -->
+      <div class="lg:col-span-5 w-full">
+        <div class="card-elevated p-6 shadow-lg relative overflow-hidden">
+          <div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-primary via-secondary to-primary"></div>
 
-          <div class="flex flex-col items-center text-center mt-1 mb-5">
-            <div class="w-24 h-24 mb-3 p-2 rounded-full bg-surface-container-low border border-surface-border flex items-center justify-center shadow-inner">
-              ${logoHtml('w-full h-full object-contain drop-shadow-sm')}
+          <div class="flex items-center gap-3.5 mb-5">
+            <div class="w-14 h-14 p-1.5 rounded-full bg-surface-container-low border border-surface-border flex items-center justify-center flex-shrink-0">
+              ${logoHtml('w-full h-full object-contain')}
             </div>
-            <span class="text-[11px] text-on-surface-variant uppercase tracking-widest font-bold">UNSCH • Fundada 1677</span>
-            <h2 class="text-xl text-primary font-bold mt-0.5">Acceso Institucional</h2>
-            <p class="text-xs text-on-surface-variant mt-1">
-              Ingresa tus credenciales únicas para acceder a tus asignaturas y constancias.
-            </p>
+            <div>
+              <span class="text-[11px] text-text-muted uppercase tracking-wider font-bold">UNSCH • 1677</span>
+              <h2 class="text-lg text-primary font-bold m-0">Acceso Institucional</h2>
+            </div>
           </div>
 
           ${state.flashError ? `<div role="alert" class="mb-4 p-3 rounded-lg bg-unsch-alert-bg border border-unsch-alert text-state-danger text-xs font-semibold">${esc(state.flashError)}</div>` : ''}
@@ -458,76 +437,51 @@ function renderPortal() {
           ${
             state.user
               ? `<div class="flex flex-col gap-3 p-4 rounded-xl bg-unsch-success-bg border border-unsch-success text-center">
-                  <p class="text-sm font-bold text-state-success">Sesión activa: ${esc(state.user.nombreCompleto)}</p>
-                  <button type="button" data-nav="${state.user.rol === 'ADMIN' ? '/admin' : '/estudiante'}" class="w-full h-11 rounded-lg bg-primary-container hover:bg-granate-hover text-white font-semibold text-sm transition-colors">
-                    Ir a mi Panel (${state.user.rol === 'ADMIN' ? 'Administrador' : 'Estudiante'})
+                  <p class="text-sm font-bold text-state-success m-0">${esc(state.user.nombreCompleto)}</p>
+                  <button type="button" data-nav="${state.user.rol === 'ADMIN' ? '/admin' : '/estudiante'}" class="w-full h-10 rounded-lg bg-primary-container hover:bg-granate-hover text-white font-semibold text-sm transition-colors">
+                    Ir a mi Panel
                   </button>
                 </div>`
-              : `<form id="loginForm" class="flex flex-col gap-4">
-                  <div class="flex flex-col gap-1.5">
-                    <label class="text-sm text-on-surface font-semibold flex justify-between" for="unsch-user">
-                      <span>Código / Usuario</span>
-                      <span class="text-on-surface-variant text-[11px] font-normal">Ej. 202100452</span>
-                    </label>
+              : `<form id="loginForm" class="flex flex-col gap-3.5">
+                  <div class="flex flex-col gap-1">
+                    <label class="text-xs text-on-surface font-semibold" for="unsch-user">Código / Usuario</label>
                     <div class="relative flex items-center">
-                      <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[20px] pointer-events-none">badge</span>
-                      <input id="unsch-user" type="text" value="${esc(state.loginIdentifier)}" required placeholder="Código de estudiante o DNI" class="w-full h-11 pl-10 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
+                      <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">badge</span>
+                      <input id="unsch-user" type="text" value="${esc(state.loginIdentifier)}" required placeholder="Ej. 202100452" class="w-full h-10 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
                     </div>
                   </div>
 
-                  <div class="flex flex-col gap-1.5">
+                  <div class="flex flex-col gap-1">
                     <div class="flex items-center justify-between">
-                      <label class="text-sm text-on-surface font-semibold" for="unsch-pass">Contraseña</label>
+                      <label class="text-xs text-on-surface font-semibold" for="unsch-pass">Contraseña</label>
                       <span class="text-[11px] text-text-muted">Demo: Unsch2025!</span>
                     </div>
                     <div class="relative flex items-center">
-                      <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[20px] pointer-events-none">lock</span>
-                      <input id="unsch-pass" type="${state.showPass ? 'text' : 'password'}" value="${esc(state.loginPassword)}" required placeholder="••••••••••••" class="w-full h-11 pl-10 pr-10 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
-                      <button id="togglePassBtn" type="button" aria-label="Mostrar u ocultar contraseña" class="absolute right-3 text-on-surface-variant hover:text-on-surface">
-                        <span class="material-symbols-outlined text-[20px]">${state.showPass ? 'visibility_off' : 'visibility'}</span>
+                      <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">lock</span>
+                      <input id="unsch-pass" type="${state.showPass ? 'text' : 'password'}" value="${esc(state.loginPassword)}" required placeholder="••••••••" class="w-full h-10 pl-9 pr-9 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
+                      <button id="togglePassBtn" type="button" aria-label="Mostrar u ocultar contraseña" class="absolute right-2.5 text-on-surface-variant hover:text-on-surface">
+                        <span class="material-symbols-outlined text-[18px]">${state.showPass ? 'visibility_off' : 'visibility'}</span>
                       </button>
                     </div>
                   </div>
 
-                  <button type="submit" class="w-full h-11 rounded-lg bg-primary-container hover:bg-granate-hover text-white font-semibold text-sm shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5">
+                  <button type="submit" class="w-full h-10 rounded-lg bg-primary-container hover:bg-granate-hover text-white font-semibold text-sm shadow-sm transition-all flex items-center justify-center gap-1.5 mt-1">
                     <span>Ingresar al Sistema</span>
                     <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
                   </button>
 
-                  <div class="relative my-1 flex items-center justify-center">
-                    <div class="w-full h-px bg-surface-container-highest"></div>
-                    <span class="absolute bg-white px-3 text-[11px] text-on-surface-variant uppercase tracking-wider">o ingresa con</span>
-                  </div>
-
-                  <button id="googleDemoBtn" type="button" class="w-full h-10 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-surface-border text-on-surface font-semibold text-xs flex items-center justify-center gap-2 transition-colors">
-                    <span class="material-symbols-outlined text-[18px] text-primary">account_circle</span>
-                    <span>Google Workspace (@unsch.edu.pe)</span>
-                  </button>
-
                   <div class="pt-3 border-t border-surface-border">
-                    <p class="text-[11px] text-text-muted font-bold uppercase tracking-wider mb-2">
-                      Cuentas rápidas de prueba (Unsch2025!)
-                    </p>
-                    <div class="grid grid-cols-1 gap-1.5">
-                      ${[
-                        { id: '202100452', label: 'Alumno Regular (202100452)', hint: 'Pago APROBADO • 22 cr.', icon: 'school' },
-                        { id: '202001108', label: 'Tercio Superior (202001108)', hint: 'Prom. 15.80 • 26 cr.', icon: 'workspace_premium' },
-                        { id: '202200890', label: 'Pago Pendiente (202200890)', hint: 'Simular pago en /pagos', icon: 'payments' },
-                        { id: 'admin.oti', label: 'Admin OTI (admin.oti)', hint: 'Oferta, vacantes y auditoría', icon: 'admin_panel_settings' },
-                      ]
+                    <div class="text-[11px] text-text-muted font-bold uppercase tracking-wider mb-2">Acceso rápido demo</div>
+                    <div class="grid grid-cols-2 gap-2">
+                      ${demoAccounts
                         .map(
-                          (a) => `<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-surface-border text-xs">
-                            <button type="button" data-demo="${a.id}" class="text-left flex items-center gap-2 flex-1 min-w-0 hover:text-primary">
-                              <span class="material-symbols-outlined text-[16px] text-primary">${a.icon}</span>
-                              <div class="truncate">
-                                <div class="font-semibold text-text-main truncate">${a.label}</div>
-                                <div class="text-[10px] text-text-muted">${a.hint}</div>
-                              </div>
-                            </button>
-                            <button type="button" data-quick-login="${a.id}" class="px-2 py-1 rounded bg-primary/10 hover:bg-primary-container hover:text-white text-primary text-[11px] font-bold transition-colors">
-                              Entrar
-                            </button>
-                          </div>`,
+                          (a) => `<button type="button" data-quick-login="${a.id}" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg bg-surface-container-low hover:bg-primary-container hover:text-white border border-surface-border text-left transition-colors group">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                              <span class="material-symbols-outlined text-[16px] text-primary group-hover:text-secondary-fixed">${a.icon}</span>
+                              <span class="text-xs font-semibold truncate">${a.label}</span>
+                            </div>
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 text-primary group-hover:bg-white/20 group-hover:text-white">${a.badge}</span>
+                          </button>`,
                         )
                         .join('')}
                     </div>
@@ -535,184 +489,94 @@ function renderPortal() {
                 </form>`
           }
         </div>
-
-        <div id="ayuda-oti" class="rounded-xl p-4 bg-surface-container-low border border-surface-border shadow-sm flex flex-col gap-2">
-          <div class="flex items-start gap-2.5">
-            <div class="w-9 h-9 rounded-lg bg-primary-container text-secondary-fixed flex items-center justify-center flex-shrink-0">
-              <span class="material-symbols-outlined text-[20px]">support_agent</span>
-            </div>
-            <div>
-              <div class="text-sm font-bold text-on-surface">Mesa de Ayuda OTI</div>
-              <div class="text-[11px] text-on-surface-variant">Atención continua: 08:00 - 18:00 h</div>
-            </div>
-          </div>
-          <p class="text-xs text-on-surface-variant m-0">
-            Si presentas inconvenientes con tu usuario o validación de requisitos, contáctanos por soporte técnico.
-          </p>
-          <div class="flex items-center justify-between pt-1">
-            <span class="text-xs font-semibold text-primary">oti@unsch.edu.pe</span>
-            <span class="text-[11px] text-state-success font-semibold flex items-center gap-1">
-              <span class="w-1.5 h-1.5 rounded-full bg-state-success"></span> En línea
-            </span>
-          </div>
-        </div>
       </div>
 
-      <!-- RIGHT COLUMN (8 Cols): Services Matrix -->
-      <div class="lg:col-span-8 w-full flex flex-col gap-6">
-        <div class="card-elevated p-2.5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div class="flex items-center gap-1 bg-surface-container-low p-1 rounded-lg w-full sm:w-auto overflow-x-auto">
-            ${[
-              ['pregrado', 'Pregrado'],
-              ['produccion', 'Centros de Producción'],
-              ['administrativa', 'Gestión Administrativa'],
-              ['posgrado', 'Posgrado'],
-            ]
-              .map(
-                ([id, label]) => `<button type="button" data-tab="${id}" class="px-3.5 py-1.5 rounded-md text-xs sm:text-sm whitespace-nowrap transition-all ${
-                  state.activeTab === id
-                    ? 'bg-primary text-white font-semibold shadow-sm'
-                    : 'text-on-surface-variant hover:text-on-surface font-medium'
-                }">${label}</button>`,
-              )
-              .join('')}
-          </div>
-
-          <div class="relative w-full sm:w-64 flex items-center">
-            <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">search</span>
-            <input id="serviceSearch" type="text" value="${esc(state.serviceSearch)}" placeholder="Buscar trámite o módulo..." class="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs text-on-surface focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
-          </div>
-        </div>
-
-        <div class="bg-gradient-to-r from-primary-container via-granate-deep to-primary text-white rounded-xl p-4 shadow-md flex flex-col md:flex-row items-center justify-between gap-4">
-          <div class="flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-secondary-container/20 flex items-center justify-center flex-shrink-0 text-secondary-fixed">
-              <span class="material-symbols-outlined text-[28px]">how_to_reg</span>
+      <!-- DERECHA (7 cols): Accesos + Turnos concisos -->
+      <div class="lg:col-span-7 w-full flex flex-col gap-5">
+        <!-- Banner CTA Matrícula -->
+        <div class="bg-gradient-to-r from-primary-container to-granate-deep text-white rounded-xl p-5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-center gap-3.5">
+            <div class="w-11 h-11 rounded-xl bg-secondary-container/20 flex items-center justify-center flex-shrink-0 text-secondary-fixed">
+              <span class="material-symbols-outlined text-[26px]">how_to_reg</span>
             </div>
             <div>
               <div class="flex items-center gap-2">
-                <span class="text-base font-bold">Matrícula Académica 2025-I</span>
-                <span class="px-2 py-0.5 rounded-full text-[11px] bg-secondary-container text-on-secondary-container font-bold">¡EN CURSO!</span>
+                <span class="text-base font-bold">Matrícula en Línea 2025-I</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] bg-secondary-container text-on-secondary-container font-bold">ACTIVO</span>
               </div>
-              <p class="text-xs text-surface-container-high m-0 mt-0.5">
-                Revisa tu turno de inscripción, valida asignaturas prerrequisito y descarga tu ficha electrónica.
-              </p>
+              <span class="text-xs text-white/80">Selección de cursos, horario sin cruces y constancia oficial.</span>
             </div>
           </div>
-          <button type="button" data-nav="${state.user ? (state.user.rol === 'ADMIN' ? '/admin' : '/matricula') : '/'}" class="px-4 py-2 rounded-lg bg-secondary-container hover:bg-gold-light text-on-secondary-container font-bold text-sm whitespace-nowrap shadow-sm transition-colors flex items-center gap-1 self-start md:self-auto">
-            <span>Iniciar Matrícula</span>
-            <span class="material-symbols-outlined text-[18px]">open_in_new</span>
+          <button type="button" data-nav="${state.user ? (state.user.rol === 'ADMIN' ? '/admin' : '/matricula') : '/'}" class="px-4 py-2 rounded-lg bg-secondary-container hover:bg-gold-light text-on-secondary-container font-bold text-xs whitespace-nowrap transition-colors flex items-center gap-1 self-start sm:self-auto">
+            <span>Ir a Matrícula</span>
+            <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
           </button>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-          ${visible
+        <!-- 6 Accesos Directos -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          ${quickModules
             .map(
-              (s) => `<button type="button" ${s.route ? `data-nav="${s.route}"` : `data-service-info="${esc(s.name)}"`} class="group bg-white hover:bg-surface-bright rounded-xl p-4 flex flex-col items-center text-center border ${
+              (s) => `<button type="button" ${s.route ? `data-nav="${s.route}"` : `data-service-info="${esc(s.name)}"`} class="group bg-white hover:bg-surface-bright rounded-xl p-4 flex items-center gap-3 border ${
                 s.featured
-                  ? 'border-secondary-container shadow-md hover:shadow-xl ring-1 ring-secondary-container/50'
-                  : 'border-surface-border shadow-sm hover:shadow-lg'
-              } transition-all duration-200 hover:-translate-y-1 relative">
-                ${s.featured ? '<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-secondary-container text-on-secondary-container">ACTIVO</span>' : ''}
-                <div class="w-14 h-14 rounded-2xl flex items-center justify-center mb-2.5 transition-colors ${
-                  s.featured
-                    ? 'bg-secondary-container/25 text-secondary'
-                    : 'bg-primary/5 group-hover:bg-primary/10 text-primary'
+                  ? 'border-secondary-container shadow-sm ring-1 ring-secondary-container/40'
+                  : 'border-surface-border hover:border-primary/40 shadow-sm'
+              } transition-all text-left">
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                  s.featured ? 'bg-secondary-container/25 text-secondary' : 'bg-primary/5 text-primary group-hover:bg-primary/10'
                 }">
-                  <span class="material-symbols-outlined text-[32px]">${s.icon}</span>
+                  <span class="material-symbols-outlined text-[22px]">${s.icon}</span>
                 </div>
                 <span class="text-sm font-semibold ${s.featured ? 'text-primary font-bold' : 'text-on-surface group-hover:text-primary'}">${esc(s.name)}</span>
-                <span class="text-[11px] text-on-surface-variant mt-1">${esc(s.sub)}</span>
               </button>`,
             )
             .join('')}
         </div>
-      </div>
-    </div>
-  </section>
 
-  <!-- Schedule & Guides -->
-  <section id="cronograma" class="w-full bg-surface-container-low py-10 border-t border-surface-border">
-    <div class="max-w-7xl mx-auto px-4 lg:px-8 flex flex-col gap-6">
-      <div class="flex flex-col md:flex-row md:items-end justify-between gap-2">
-        <div>
-          <span class="text-[11px] text-primary uppercase font-bold tracking-widest">Cronograma de Inscripción</span>
-          <h2 class="text-2xl text-on-surface font-bold m-0">Turnos de Matrícula 2025-I</h2>
-          <p class="text-sm text-on-surface-variant m-0 mt-1">Conoce el horario y fecha asignada para tu turno según el promedio ponderado semestral.</p>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="card-elevated p-6 flex flex-col justify-between relative overflow-hidden">
-          <div class="absolute top-0 left-0 right-0 h-1 bg-secondary"></div>
-          <div>
-            <div class="flex items-center justify-between mb-2">
-              <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-secondary-fixed text-on-secondary-fixed">GRUPO DE EXCELENCIA</span>
-              <span class="text-xs text-state-success font-bold flex items-center gap-1"><span class="material-symbols-outlined text-[16px]">check_circle</span> Finalizado</span>
+        <!-- Cronograma Compacto -->
+        <div id="cronograma" class="card-elevated p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-bold text-text-main m-0 flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px] text-primary">calendar_month</span>
+              Turnos 2025-I
+            </h2>
+            <span class="text-[11px] font-semibold text-text-muted">Horario: 08:00 – 23:59 h</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="p-3 rounded-lg bg-surface-container-low border border-surface-border">
+              <div class="flex items-center justify-between text-[10px] font-bold mb-1">
+                <span class="text-secondary">EXCELENCIA</span>
+                <span class="text-state-success">Finalizado</span>
+              </div>
+              <div class="text-xs font-bold text-text-main">17 – 18 Marzo</div>
+              <div class="text-[11px] text-text-muted">Hasta 26 créditos</div>
             </div>
-            <h3 class="text-base font-bold text-on-surface">Ponderados Altos y Primeros Puestos</h3>
-            <p class="text-xs text-on-surface-variant mt-1">Estudiantes con promedio ≥ 14.50 y deportistas calificados (hasta 26 cr.).</p>
-          </div>
-          <div class="mt-4 bg-surface-container-low p-3 rounded-lg flex items-center justify-between">
-            <div><span class="text-[11px] text-on-surface-variant">Fecha</span><p class="text-sm font-bold m-0">17 - 18 Marzo</p></div>
-            <div class="text-right"><span class="text-[11px] text-on-surface-variant">Horario</span><p class="text-sm font-bold m-0">08:00 - 23:59 h</p></div>
-          </div>
-        </div>
-
-        <div class="card-elevated p-6 border-primary/30 flex flex-col justify-between relative overflow-hidden">
-          <div class="absolute top-0 left-0 right-0 h-1 bg-primary"></div>
-          <div>
-            <div class="flex items-center justify-between mb-2">
-              <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-primary text-white">TURNO EN CURSO</span>
-              <span class="text-xs text-primary font-bold flex items-center gap-1 animate-pulse"><span class="material-symbols-outlined text-[16px]">radio_button_checked</span> Activo hoy</span>
+            <div class="p-3 rounded-lg bg-primary/5 border border-primary/30">
+              <div class="flex items-center justify-between text-[10px] font-bold mb-1">
+                <span class="text-primary">REGULARES</span>
+                <span class="text-primary">● En curso</span>
+              </div>
+              <div class="text-xs font-bold text-primary">19 – 22 Marzo</div>
+              <div class="text-[11px] text-text-muted">Hasta 22 créditos</div>
             </div>
-            <h3 class="text-base font-bold text-primary">Estudiantes Regulares UNSCH</h3>
-            <p class="text-xs text-on-surface-variant mt-1">Matrícula por facultades e ingreso correlativo según créditos aprobados.</p>
-          </div>
-          <div class="mt-4 bg-primary/5 p-3 rounded-lg flex items-center justify-between">
-            <div><span class="text-[11px] text-on-surface-variant">Fecha</span><p class="text-sm font-bold text-primary m-0">19 - 22 Marzo</p></div>
-            <div class="text-right"><span class="text-[11px] text-on-surface-variant">Horario</span><p class="text-sm font-bold text-primary m-0">Según Cita Web</p></div>
-          </div>
-        </div>
-
-        <div class="card-elevated p-6 flex flex-col justify-between relative overflow-hidden">
-          <div class="absolute top-0 left-0 right-0 h-1 bg-surface-variant"></div>
-          <div>
-            <div class="flex items-center justify-between mb-2">
-              <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-surface-container-high text-on-surface-variant">PRÓXIMA FASE</span>
-              <span class="text-xs text-on-surface-variant font-semibold">Pendiente</span>
+            <div class="p-3 rounded-lg bg-surface-container-low border border-surface-border">
+              <div class="flex items-center justify-between text-[10px] font-bold mb-1">
+                <span class="text-text-muted">RECTIFICACIÓN</span>
+                <span class="text-text-muted">Próximo</span>
+              </div>
+              <div class="text-xs font-bold text-text-main">24 – 26 Marzo</div>
+              <div class="text-[11px] text-text-muted">Casos especiales</div>
             </div>
-            <h3 class="text-base font-bold text-on-surface">Extemporánea y Rectificaciones</h3>
-            <p class="text-xs text-on-surface-variant mt-1">Modificación de asignaturas, desmatriculación y casos especiales autorizados.</p>
-          </div>
-          <div class="mt-4 bg-surface-container-low p-3 rounded-lg flex items-center justify-between">
-            <div><span class="text-[11px] text-on-surface-variant">Fecha</span><p class="text-sm font-bold m-0">24 - 26 Marzo</p></div>
-            <div class="text-right"><span class="text-[11px] text-on-surface-variant">Horario</span><p class="text-sm font-bold m-0">08:30 - 16:00 h</p></div>
           </div>
         </div>
-      </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="p-4 bg-white rounded-xl border border-surface-border flex items-center gap-4 shadow-sm">
-          <div class="w-12 h-12 rounded-lg bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
-            <span class="material-symbols-outlined text-[24px]">picture_as_pdf</span>
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-bold text-on-surface truncate">Guía Práctica del Estudiante - Matrícula 2025-I</div>
-            <div class="text-[11px] text-on-surface-variant">Reglamento de créditos, prerrequisitos y pagos</div>
-          </div>
-          <span class="px-3 py-1.5 rounded-lg bg-surface-container text-primary text-xs font-semibold">Manual PDF</span>
-        </div>
-
-        <div class="p-4 bg-white rounded-xl border border-surface-border flex items-center gap-4 shadow-sm">
-          <div class="w-12 h-12 rounded-lg bg-secondary-container/25 text-secondary flex items-center justify-center flex-shrink-0">
-            <span class="material-symbols-outlined text-[24px]">play_circle</span>
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-bold text-on-surface truncate">Guía Visual: Armado de Horario Sin Cruces</div>
-            <div class="text-[11px] text-on-surface-variant">Diferenciación Teoría (Granate), Lab (Azul) y Taller (Verde)</div>
-          </div>
-          <span class="px-3 py-1.5 rounded-lg bg-surface-container text-secondary text-xs font-semibold">Instructivo</span>
+        <!-- Pie discreto de soporte y prototipo -->
+        <div id="ayuda-oti" class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-surface-container-low border border-surface-border text-xs text-text-muted">
+          <span class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px] text-primary">support_agent</span>
+            Soporte OTI: <strong class="text-primary">oti@unsch.edu.pe</strong>
+          </span>
+          <span class="text-[11px]">Prototipo académico con datos sintéticos</span>
         </div>
       </div>
     </div>
@@ -874,11 +738,19 @@ function renderEnrollment() {
         </div>
       </div>
 
-      <button id="openConfirmBtn" type="button" ${state.receipt || selectedSections.length === 0 || !evalRes.eligible ? 'disabled' : ''} class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm">
-        <span>Confirmar Matrícula (${selectedSections.length})</span>
-        <span class="material-symbols-outlined text-[18px]">task_alt</span>
-      </button>
+      <div class="flex items-center gap-2">
+        <button id="saveDraftBtn" type="button" ${state.receipt || selectedSections.length === 0 ? 'disabled' : ''} class="px-3.5 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest disabled:opacity-45 text-text-main text-xs font-bold flex items-center gap-1.5 transition-colors">
+          <span class="material-symbols-outlined text-[16px]">bookmark_add</span>
+          <span>Guardar borrador</span>
+        </button>
+        <button id="openConfirmBtn" type="button" ${state.receipt || selectedSections.length === 0 || !evalRes.eligible ? 'disabled' : ''} class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm">
+          <span>Confirmar Matrícula (${selectedSections.length})</span>
+          <span class="material-symbols-outlined text-[18px]">task_alt</span>
+        </button>
+      </div>
     </div>
+
+    ${state.flashSuccess ? `<div class="p-3 rounded-xl bg-unsch-success-bg border border-unsch-success text-state-success text-xs font-semibold">${esc(state.flashSuccess)}</div>` : ''}
 
     ${state.flashError ? `<div role="alert" class="p-3.5 rounded-xl bg-unsch-alert-bg border border-unsch-alert text-state-danger text-sm font-semibold">${esc(state.flashError)}</div>` : ''}
     ${selectedSections.length > 0 && evalRes.issues.length > 0 ? `<div role="alert" class="p-3.5 rounded-xl bg-unsch-alert-bg border border-unsch-alert text-state-danger text-xs space-y-1">${evalRes.issues.map((i) => `<div>• ${esc(i)}</div>`).join('')}</div>` : ''}
@@ -1174,7 +1046,7 @@ function seriesToCycleJs(serie, paridad) {
 
 function renderAdmin() {
   const ov = state.adminOverview;
-  if (!ov) return '<div class="max-w-7xl mx-auto p-8">Cargando Panel OTI...</div>';
+  if (!ov) return '<div class="max-w-7xl mx-auto p-8 text-sm text-text-muted">Cargando Panel OTI...</div>';
 
   const curFac = ov.facultades.find((f) => f.id === state.admFacultadId) || ov.facultades[0];
   const curSchool = curFac?.escuelas.find((e) => e.id === state.admEscuelaId) || curFac?.escuelas[0];
@@ -1192,45 +1064,102 @@ function renderAdmin() {
     (acc, f) => acc + f.escuelas.reduce((a2, e) => a2 + (e.planes?.length || 1), 0),
     0,
   );
+  const occPct = ov.kpis.vacantesTotales > 0 ? Math.round((ov.kpis.vacantesOcupadas / ov.kpis.vacantesTotales) * 100) : 0;
+  const tab = state.admActiveTab || 'secciones';
+
+  const payBadge = (estado) => {
+    if (estado === 'APROBADO') return 'bg-unsch-success-bg text-state-success';
+    if (estado === 'RECHAZADO') return 'bg-unsch-alert-bg text-state-danger';
+    return 'bg-unsch-amber-bg text-state-warning';
+  };
 
   return `
-  <div class="max-w-7xl mx-auto px-4 lg:px-8 py-6 flex flex-col gap-6">
-    <div class="bg-granate-deep text-white rounded-xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+  <div class="max-w-7xl mx-auto px-4 lg:px-8 py-6 flex flex-col gap-5">
+    <!-- Header OTI -->
+    <div class="relative overflow-hidden bg-gradient-to-r from-granate-deep via-primary-container to-primary text-white rounded-2xl p-5 lg:p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div class="flex items-center gap-4">
-        <div class="w-14 h-14 rounded-full bg-white/10 p-1.5 flex items-center justify-center border border-white/20">${logoHtml('w-full h-full object-contain')}</div>
+        <div class="w-13 h-13 rounded-xl bg-white/10 p-1.5 flex items-center justify-center border border-white/20 flex-shrink-0">${logoHtml('w-10 h-10 object-contain')}</div>
         <div>
-          <span class="text-[11px] uppercase tracking-widest text-secondary-fixed font-bold">Oficina de Tecnologías de la Información (OTI) • ${ov.facultades.length} Facultades / ${totalEscuelas} Escuelas / ${totalPlans} Planes</span>
-          <h1 class="text-2xl font-bold m-0">Panel Administrador — ${esc(ov.periodo.nombre)}</h1>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold uppercase tracking-wider">OTI UNSCH</span>
+            <span class="text-xs text-white/80 font-medium">${ov.facultades.length} Facultades • ${totalEscuelas} Escuelas • ${totalPlans} Planes</span>
+          </div>
+          <h1 class="text-xl lg:text-2xl font-bold m-0 mt-1">Panel Administrador — ${esc(ov.periodo.nombre)}</h1>
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button id="toggleFacGridBtn" type="button" class="px-4 py-2 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-bold">${state.showFacultiesGrid ? 'Ocultar Mapa 9 Facultades' : 'Ver Mapa 9 Facultades'}</button>
-        <button id="refreshAdminBtn" type="button" class="px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold">Refrescar Indicadores</button>
+        <button id="toggleFacGridBtn" type="button" class="px-3.5 py-2 rounded-lg bg-secondary-container hover:bg-gold-light text-on-secondary-container text-xs font-bold flex items-center gap-1.5 transition-colors">
+          <span class="material-symbols-outlined text-[16px]">account_tree</span>
+          <span>${state.showFacultiesGrid ? 'Ocultar Mapa' : 'Mapa 9 Facultades'}</span>
+        </button>
+        <button id="refreshAdminBtn" type="button" class="px-3.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+          <span class="material-symbols-outlined text-[16px]">refresh</span>
+          <span>Refrescar</span>
+        </button>
       </div>
     </div>
 
-    ${state.flashSuccess ? `<div class="p-3 rounded-lg bg-unsch-success-bg border border-unsch-success text-state-success text-sm font-semibold">${esc(state.flashSuccess)}</div>` : ''}
-    ${state.flashError ? `<div class="p-3 rounded-lg bg-unsch-alert-bg border border-unsch-alert text-state-danger text-sm font-semibold">${esc(state.flashError)}</div>` : ''}
+    ${state.flashSuccess ? `<div class="p-3 rounded-xl bg-unsch-success-bg border border-unsch-success text-state-success text-sm font-semibold flex items-center gap-2"><span class="material-symbols-outlined text-[18px]">check_circle</span><span>${esc(state.flashSuccess)}</span></div>` : ''}
+    ${state.flashError ? `<div class="p-3 rounded-xl bg-unsch-alert-bg border border-unsch-alert text-state-danger text-sm font-semibold flex items-center gap-2"><span class="material-symbols-outlined text-[18px]">error</span><span>${esc(state.flashError)}</span></div>` : ''}
+
+    <!-- KPIs Visuales -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="card-elevated p-4 border-t-4 border-t-primary flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[11px] uppercase tracking-wider text-text-muted font-bold">Matrículas</span>
+          <div class="text-2xl font-extrabold text-primary tabular-nums mt-1">${ov.kpis.totalMatriculados} <span class="text-sm font-medium text-text-muted">/ ${ov.kpis.totalEstudiantes}</span></div>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center"><span class="material-symbols-outlined text-[22px]">how_to_reg</span></div>
+      </div>
+
+      <div class="card-elevated p-4 border-t-4 border-t-secondary flex items-start justify-between gap-2">
+        <div class="flex-1">
+          <span class="text-[11px] uppercase tracking-wider text-text-muted font-bold">Ocupación Global</span>
+          <div class="text-2xl font-extrabold text-text-main tabular-nums mt-1">${ov.kpis.vacantesOcupadas} <span class="text-sm font-medium text-text-muted">/ ${ov.kpis.vacantesTotales}</span></div>
+          <div class="w-full h-1.5 rounded-full bg-surface-container-high mt-2 overflow-hidden"><div class="h-full bg-secondary rounded-full" style="width:${Math.min(occPct, 100)}%"></div></div>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-secondary-container/25 text-secondary flex items-center justify-center"><span class="material-symbols-outlined text-[22px]">event_seat</span></div>
+      </div>
+
+      <div class="card-elevated p-4 border-t-4 border-t-tertiary flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[11px] uppercase tracking-wider text-text-muted font-bold">${esc(curSchool?.codigo || 'Escuela')}</span>
+          <div class="text-2xl font-extrabold text-text-main tabular-nums mt-1">${ov.cursos.length} <span class="text-xs font-semibold text-text-muted">cursos</span> · ${ov.secciones.length} <span class="text-xs font-semibold text-text-muted">sec.</span></div>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-tertiary/10 text-tertiary flex items-center justify-center"><span class="material-symbols-outlined text-[22px]">menu_book</span></div>
+      </div>
+
+      <div class="card-elevated p-4 border-t-4 border-t-state-success flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[11px] uppercase tracking-wider text-text-muted font-bold">Pagos Aprobados</span>
+          <div class="text-2xl font-extrabold text-state-success tabular-nums mt-1">${ov.kpis.pagosAprobados}</div>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-unsch-success-bg text-state-success flex items-center justify-center"><span class="material-symbols-outlined text-[22px]">payments</span></div>
+      </div>
+    </div>
 
     ${
       state.showFacultiesGrid
         ? `<div class="card-elevated p-5">
-            <h2 class="text-base font-bold text-primary m-0 mb-3">Estructura Académica Completa UNSCH (9 Facultades • ${totalEscuelas} Escuelas)</h2>
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-bold text-primary m-0">Mapa Académico UNSCH (9 Facultades • ${totalEscuelas} Escuelas)</h2>
+              <span class="text-[11px] text-text-muted">Clic en una escuela para filtrarla</span>
+            </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
               ${ov.facultades
                 .map(
-                  (f) => `<div class="p-3 rounded-lg border ${f.id === state.admFacultadId ? 'border-primary-container bg-primary/5' : 'border-surface-border bg-surface-container-low/50'}">
+                  (f) => `<div class="p-3 rounded-xl border ${f.id === state.admFacultadId ? 'border-primary-container bg-primary/5' : 'border-surface-border bg-surface-container-low/50'}">
                     <div class="flex justify-between items-center mb-1.5">
-                      <span class="px-2 py-0.5 rounded bg-primary text-white text-[11px] font-bold">${esc(f.codigo)}</span>
-                      <span class="text-[11px] text-text-muted font-semibold">${f.escuelas.length} escuela(s)</span>
+                      <span class="px-2 py-0.5 rounded bg-primary text-white text-[10px] font-bold">${esc(f.codigo)}</span>
+                      <span class="text-[11px] text-text-muted font-semibold">${f.escuelas.length} esc.</span>
                     </div>
                     <div class="text-xs font-bold text-text-main mb-2">${esc(f.nombre)}</div>
                     <div class="flex flex-col gap-1">
                       ${f.escuelas
                         .map(
-                          (e) => `<button type="button" data-jump-fac="${f.id}" data-jump-esc="${e.id}" class="text-left text-[11px] px-2 py-1 rounded bg-white border border-surface-border hover:border-primary flex justify-between items-center gap-2">
+                          (e) => `<button type="button" data-jump-fac="${f.id}" data-jump-esc="${e.id}" class="text-left text-[11px] px-2 py-1 rounded-lg bg-white border border-surface-border hover:border-primary flex justify-between items-center gap-2 transition-colors">
                             <span class="truncate font-medium">${esc(e.nombre.replace('Escuela Profesional de ', ''))}</span>
-                            <span class="font-bold text-primary whitespace-nowrap tabular-nums">${e.totalCursos} asig. • 100–${e.serieMaxima}</span>
+                            <span class="font-bold text-primary whitespace-nowrap tabular-nums">${e.totalCursos} • 100–${e.serieMaxima}</span>
                           </button>`,
                         )
                         .join('')}
@@ -1243,197 +1172,293 @@ function renderAdmin() {
         : ''
     }
 
-    <div class="card-elevated p-5 flex flex-col gap-3">
-      <div class="flex flex-wrap justify-between items-center gap-2">
-        <h2 class="text-base font-bold text-text-main m-0">Explorador Jerárquico UNSCH (Facultad → Escuela → Series)</h2>
-        ${curSchool ? `<span class="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-bold">${esc(curSchool.codigo)} • Plan ${esc(curPlanInfo?.planCodigo || curSchool.planCodigo)} • ${curSchool.duracionAnios} años (Series 100–${curSchool.serieMaxima})</span>` : ''}
-      </div>
+    <!-- Barra de Contexto Académico -->
+    <div class="card-elevated p-4 border-l-4 border-l-primary flex flex-col gap-3">
       <div class="grid grid-cols-1 ${schoolPlans.length > 1 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3">
         <div>
-          <label class="text-xs font-semibold text-text-muted block mb-1">1. Facultad (${ov.facultades.length})</label>
-          <select id="admFacultySelect" data-testid="admin-faculty-select" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm font-medium">
-            ${ov.facultades.map((f) => `<option value="${f.id}" ${f.id === curFac?.id ? 'selected' : ''}>${esc(f.codigo)} — ${esc(f.nombre)} (${f.escuelas.length} esc.)</option>`).join('')}
+          <label class="text-[11px] uppercase tracking-wider font-bold text-text-muted block mb-1">Facultad</label>
+          <select id="admFacultySelect" data-testid="admin-faculty-select" class="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold">
+            ${ov.facultades.map((f) => `<option value="${f.id}" ${f.id === curFac?.id ? 'selected' : ''}>${esc(f.codigo)} — ${esc(f.nombre)}</option>`).join('')}
           </select>
         </div>
         <div>
-          <label class="text-xs font-semibold text-text-muted block mb-1">2. Escuela Profesional (${curFac?.escuelas.length || 0})</label>
-          <select id="admSchoolSelect" data-testid="admin-school-select" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm font-medium">
-            ${(curFac?.escuelas || []).map((e) => `<option value="${e.id}" ${e.id === curSchool?.id ? 'selected' : ''}>${esc(e.codigo)} — ${esc(e.nombre)} (Series 100–${e.serieMaxima})</option>`).join('')}
+          <label class="text-[11px] uppercase tracking-wider font-bold text-text-muted block mb-1">Escuela Profesional</label>
+          <select id="admSchoolSelect" data-testid="admin-school-select" class="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold">
+            ${(curFac?.escuelas || []).map((e) => `<option value="${e.id}" ${e.id === curSchool?.id ? 'selected' : ''}>${esc(e.codigo)} — ${esc(e.nombre)} (100–${e.serieMaxima})</option>`).join('')}
           </select>
         </div>
         ${
           schoolPlans.length > 1
             ? `<div>
-                <label class="text-xs font-semibold text-text-muted block mb-1">2b. Especialidad / Plan (${schoolPlans.length})</label>
-                <select id="admPlanSelect" data-testid="admin-plan-select" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm font-medium">
-                  ${schoolPlans.map((p) => `<option value="${p.planId}" ${p.planId === curPlanId ? 'selected' : ''}>${esc(p.programaNombre)} (${p.totalCursos} cr./asig.)</option>`).join('')}
+                <label class="text-[11px] uppercase tracking-wider font-bold text-text-muted block mb-1">Especialidad / Plan</label>
+                <select id="admPlanSelect" data-testid="admin-plan-select" class="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold">
+                  ${schoolPlans.map((p) => `<option value="${p.planId}" ${p.planId === curPlanId ? 'selected' : ''}>${esc(p.programaNombre)} (${p.totalCursos} asig.)</option>`).join('')}
                 </select>
               </div>`
             : ''
         }
       </div>
-      <div class="flex flex-wrap items-center gap-1.5 pt-1">
-        <span class="text-xs font-semibold text-text-muted mr-1">3. Filtrar por Serie:</span>
-        <button type="button" data-adm-serie="" class="px-3 py-1 rounded-full text-xs font-bold ${state.admSerieFilter === null ? 'bg-primary-container text-white' : 'bg-surface-container-low text-text-muted'}">Todas (100–${maxSerie})</button>
-        ${allowedSeries
-          .map(
-            (s) => `<button type="button" data-adm-serie="${s}" data-testid="admin-series-pill-${s}" class="px-3 py-1 rounded-full text-xs font-bold tabular-nums ${state.admSerieFilter === s ? 'bg-primary-container text-white' : 'bg-surface-container-low text-text-muted'}">Serie ${s}</button>`,
-          )
-          .join('')}
-      </div>
-    </div>
-
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="card-elevated p-4"><span class="text-xs text-text-muted font-semibold">Matrículas Confirmadas</span><div class="text-2xl font-bold text-primary tabular-nums mt-1">${ov.kpis.totalMatriculados} / ${ov.kpis.totalEstudiantes}</div></div>
-      <div class="card-elevated p-4"><span class="text-xs text-text-muted font-semibold">Ocupación Global</span><div class="text-2xl font-bold tabular-nums mt-1">${ov.kpis.vacantesOcupadas} / ${ov.kpis.vacantesTotales}</div></div>
-      <div class="card-elevated p-4"><span class="text-xs text-text-muted font-semibold">Cursos / Secciones (${esc(curSchool?.codigo || '')})</span><div class="text-2xl font-bold tabular-nums mt-1">${ov.cursos.length} / ${ov.secciones.length}</div></div>
-      <div class="card-elevated p-4"><span class="text-xs text-text-muted font-semibold">Pagos Aprobados</span><div class="text-2xl font-bold text-state-success tabular-nums mt-1">${ov.kpis.pagosAprobados}</div></div>
-    </div>
-
-    <form id="adminCreateSectionForm" class="card-elevated p-5 flex flex-col gap-3">
-      <div class="flex justify-between items-center">
-        <h2 class="text-base font-bold text-text-main m-0">Abrir Nueva Sección</h2>
-        <span class="text-xs font-bold text-primary">${esc(curSchool?.codigo || '')} (${ov.cursos.length} asignaturas oficiales cargadas)</span>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-        <select id="admSecCurso" class="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm md:col-span-2">
-          ${ov.cursos.map((c) => `<option value="${c.id}" ${c.id === state.admSecSelectedCursoId ? 'selected' : ''}>${esc(c.codigo)} (S-${c.serie}) — ${esc(c.nombre)}</option>`).join('')}
-        </select>
-        <input id="admSecCode" required value="C" placeholder="Sección (ej. C)" class="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
-        <input id="admSecCap" type="number" min="1" max="200" value="25" class="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
-        <input id="admSecDocente" required value="Dr. Marcos Vega Quispe" placeholder="Docente" class="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm md:col-span-2" />
-        <input id="admSecAula" required value="Pab. Sistemas S-310" placeholder="Aula" class="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
-        <select id="admSecDia" class="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm">
-          ${['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'].map((d) => `<option value="${d}" ${d === 'SABADO' ? 'selected' : ''}>${d}</option>`).join('')}
-        </select>
-        <div class="flex gap-2">
-          <input id="admSecInicio" value="14:00" class="w-1/2 h-10 px-2 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
-          <input id="admSecFin" value="16:00" class="w-1/2 h-10 px-2 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
-        </div>
-        <select id="admSecTipo" class="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm">
-          ${['TEORIA', 'PRACTICA', 'LABORATORIO', 'TALLER'].map((t) => `<option value="${t}">${t}</option>`).join('')}
-        </select>
-      </div>
-      <button type="submit" ${ov.cursos.length === 0 ? 'disabled' : ''} class="h-10 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-50 text-white text-sm font-bold">Publicar Sección en Oferta</button>
-    </form>
-
-    <div class="card-elevated p-5">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-        <div>
-          <h2 class="text-base font-bold text-text-main m-0">Plan de Estudios Oficial por Series (${ov.cursos.length} asignaturas)</h2>
-          <p class="text-xs text-text-muted m-0">${esc(curPlanInfo?.programaNombre || curSchool?.nombre || '')} • Plan ${esc(curPlanInfo?.planCodigo || curSchool?.planCodigo || '')}</p>
-        </div>
-        <div class="relative w-full sm:w-72 flex items-center">
-          <span class="material-symbols-outlined absolute left-3 text-text-muted text-[18px]">search</span>
-          <input id="admCourseSearch" type="text" placeholder="Filtrar sigla o curso del plan..." value="${esc(state.admCourseSearch)}" class="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs" />
-        </div>
-      </div>
-      <div class="max-h-80 overflow-y-auto border border-surface-border rounded-lg">
-        <table class="w-full text-left border-collapse text-xs">
-          <thead class="sticky top-0 bg-surface-container-low border-b border-surface-border z-10">
-            <tr>
-              <th class="py-2 px-3">Código</th>
-              <th class="py-2 px-3">Asignatura</th>
-              <th class="py-2 px-3">Serie • Paridad (Ciclo)</th>
-              <th class="py-2 px-3 text-center">Créd.</th>
-              <th class="py-2 px-3">Tipo</th>
-              <th class="py-2 px-3 text-right">Acción</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${
-              visiblePlanCourses.length === 0
-                ? '<tr><td colspan="6" class="py-4 px-3 text-center text-text-muted">No hay asignaturas que coincidan con el filtro.</td></tr>'
-                : visiblePlanCourses
-                    .map(
-                      (c) => `<tr class="border-b border-surface-border/60 hover:bg-surface-container-low/40">
-                        <td class="py-2 px-3 font-bold text-primary tabular-nums">${esc(c.codigo)}</td>
-                        <td class="py-2 px-3 font-medium">${esc(c.nombre)}</td>
-                        <td class="py-2 px-3 tabular-nums">Serie ${c.serie} • ${esc(c.paridadSemestre)} (C${c.ciclo})</td>
-                        <td class="py-2 px-3 text-center font-bold tabular-nums">${c.creditos}</td>
-                        <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-surface-container-low font-semibold">${esc(c.tipo)}</span></td>
-                        <td class="py-2 px-3 text-right">
-                          <button type="button" data-pick-course="${c.id}" class="px-2.5 py-1 rounded bg-surface-container-high hover:bg-primary hover:text-white font-bold transition-colors">Usar en Sección</button>
-                        </td>
-                      </tr>`,
-                    )
-                    .join('')
-            }
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="card-elevated p-5 overflow-x-auto">
-      <div class="flex justify-between items-center mb-3">
-        <h2 class="text-base font-bold text-text-main m-0">Gestión de Secciones y Vacantes (${esc(curSchool?.nombre || '')})</h2>
-        <span class="text-xs font-semibold text-text-muted">${ov.secciones.length} sección(es) mostrada(s)</span>
-      </div>
-      <table class="w-full text-left border-collapse text-sm">
-        <thead>
-          <tr class="bg-surface-container-low border-b border-surface-border">
-            <th class="py-2 px-3">Curso</th><th class="py-2 px-3">Serie</th><th class="py-2 px-3">Sec.</th><th class="py-2 px-3">Docente</th><th class="py-2 px-3">Ocupadas / Máx.</th><th class="py-2 px-3 text-right">Acciones</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${ov.secciones
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-border/60">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] font-bold text-text-muted uppercase tracking-wider mr-1">Serie:</span>
+          <button type="button" data-adm-serie="" class="px-2.5 py-1 rounded-full text-xs font-bold transition-colors ${state.admSerieFilter === null ? 'bg-primary-container text-white shadow-sm' : 'bg-surface-container-low text-text-muted hover:bg-surface-container-high'}">Todas</button>
+          ${allowedSeries
             .map(
-              (s) => `<tr class="border-b border-surface-border/60">
-                <td class="py-2 px-3 font-semibold text-primary tabular-nums">${esc(s.cursoCodigo)} — ${esc(s.cursoNombre)}</td>
-                <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-surface-container-low text-xs font-bold tabular-nums">Serie ${s.serie} • ${esc(s.paridadSemestre)}</span></td>
-                <td class="py-2 px-3 font-bold tabular-nums">${esc(s.codigoSeccion)}</td>
-                <td class="py-2 px-3 text-text-muted">${esc(s.docente)}</td>
-                <td class="py-2 px-3 font-bold tabular-nums">${s.vacantesOcupadas} / ${s.capacidadMaxima}</td>
-                <td class="py-2 px-3 text-right">
-                  <button type="button" data-add-cap="${s.id}" data-cur-cap="${s.capacidadMaxima}" data-testid="add-vacancies-${esc(s.cursoCodigo)}-${esc(s.codigoSeccion)}" class="px-3 py-1 rounded bg-surface-container-high hover:bg-primary hover:text-white text-xs font-bold transition-colors">+5 Vacantes</button>
-                </td>
-              </tr>`,
+              (s) => `<button type="button" data-adm-serie="${s}" data-testid="admin-series-pill-${s}" class="px-2.5 py-1 rounded-full text-xs font-bold tabular-nums transition-colors ${state.admSerieFilter === s ? 'bg-primary-container text-white shadow-sm' : 'bg-surface-container-low text-text-muted hover:bg-surface-container-high'}">${s}</button>`,
             )
             .join('')}
-        </tbody>
-      </table>
+        </div>
+        ${curSchool ? `<span class="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">Plan ${esc(curPlanInfo?.planCodigo || curSchool.planCodigo)} • ${curSchool.duracionAnios} años</span>` : ''}
+      </div>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="card-elevated p-5 overflow-x-auto">
-        <h2 class="text-base font-bold text-text-main mb-3">Control de Pagos</h2>
-        <table class="w-full text-left border-collapse text-xs">
-          <thead><tr class="bg-surface-container-low border-b border-surface-border"><th class="py-2 px-2">Estudiante</th><th class="py-2 px-2">Estado</th><th class="py-2 px-2 text-right">Cambiar</th></tr></thead>
-          <tbody>
-            ${ov.pagos
-              .map(
-                (p) => `<tr class="border-b border-surface-border/60">
-                  <td class="py-2 px-2"><strong>${esc(p.codigoEstudiante)}</strong> ${esc(p.nombreEstudiante)}</td>
-                  <td class="py-2 px-2 font-bold">${esc(p.estado)}</td>
-                  <td class="py-2 px-2 text-right space-x-1">
-                    <button type="button" data-adm-pay="${p.id}" data-adm-estado="APROBADO" class="px-2 py-0.5 rounded bg-unsch-success-bg text-state-success font-bold">Aprobar</button>
-                    <button type="button" data-adm-pay="${p.id}" data-adm-estado="PENDIENTE" class="px-2 py-0.5 rounded bg-unsch-amber-bg text-state-warning font-bold">Pendiente</button>
-                  </td>
-                </tr>`,
-              )
-              .join('')}
-          </tbody>
-        </table>
-      </div>
+    <!-- Navegación por Pestañas OTI -->
+    <div class="flex items-center gap-1.5 bg-surface-container-low p-1.5 rounded-xl border border-surface-border overflow-x-auto">
+      ${[
+        { id: 'secciones', label: 'Secciones y Vacantes', icon: 'event_seat', count: ov.secciones.length },
+        { id: 'plan', label: 'Plan de Estudios', icon: 'menu_book', count: ov.cursos.length },
+        { id: 'pagos', label: 'Control de Pagos', icon: 'payments', count: ov.pagos.length },
+        { id: 'auditoria', label: 'Auditoría', icon: 'history', count: ov.auditoria.length },
+      ]
+        .map(
+          (t) => `<button type="button" data-adm-tab="${t.id}" class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+            tab === t.id
+              ? 'bg-primary-container text-white shadow-sm'
+              : 'text-on-surface-variant hover:bg-white hover:text-primary'
+          }">
+            <span class="material-symbols-outlined text-[17px]">${t.icon}</span>
+            <span>${t.label}</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${tab === t.id ? 'bg-white/20 text-white' : 'bg-surface-container-high text-text-muted'}">${t.count}</span>
+          </button>`,
+        )
+        .join('')}
+    </div>
 
-      <div class="card-elevated p-5">
-        <h2 class="text-base font-bold text-text-main mb-3">Bitácora de Auditoría Reciente</h2>
-        <div class="max-h-72 overflow-y-auto divide-y divide-surface-border/60 text-xs">
-          ${ov.auditoria
-            .map(
-              (a) => `<div class="py-2 flex items-start justify-between gap-2">
+    <!-- TAB 1: SECCIONES Y VACANTES -->
+    ${
+      tab === 'secciones'
+        ? `<div class="flex flex-col gap-5">
+            <div class="card-elevated p-5 overflow-x-auto">
+              <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
                 <div>
-                  <span class="font-bold text-text-main">${esc(a.accion)}</span>
-                  <span class="text-text-muted">(${esc(a.entidad)} ${esc(a.entidadId || '')})</span>
-                  <div class="text-[11px] text-text-muted">Usuario: ${esc(a.username || 'Sistema')} • ${esc(a.createdAt)}</div>
+                  <h2 class="text-base font-bold text-text-main m-0">Secciones Ofertadas — ${esc(curSchool?.nombre || '')}</h2>
+                  <span class="text-xs text-text-muted">${ov.secciones.length} sección(es) activas en el filtro actual</span>
                 </div>
-                <span class="px-2 py-0.5 rounded font-bold ${a.resultado === 'EXITO' ? 'bg-unsch-success-bg text-state-success' : 'bg-unsch-alert-bg text-state-danger'}">${esc(a.resultado)}</span>
-              </div>`,
-            )
-            .join('')}
-        </div>
-      </div>
-    </div>
+              </div>
+              <table class="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr class="bg-surface-container-low border-b border-surface-border text-xs uppercase tracking-wider text-text-muted">
+                    <th class="py-2.5 px-3">Asignatura</th>
+                    <th class="py-2.5 px-3">Serie</th>
+                    <th class="py-2.5 px-3 text-center">Sec.</th>
+                    <th class="py-2.5 px-3">Docente</th>
+                    <th class="py-2.5 px-3">Ocupación</th>
+                    <th class="py-2.5 px-3 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${
+                    ov.secciones.length === 0
+                      ? '<tr><td colspan="6" class="py-8 text-center text-xs text-text-muted">No hay secciones abiertas para este filtro. Usa el formulario inferior para abrir una nueva sección.</td></tr>'
+                      : ov.secciones
+                          .map((s) => {
+                            const ratio = s.capacidadMaxima > 0 ? Math.round((s.vacantesOcupadas / s.capacidadMaxima) * 100) : 0;
+                            const isFull = s.vacantesOcupadas >= s.capacidadMaxima;
+                            const barColor = isFull ? 'bg-state-danger' : ratio >= 80 ? 'bg-state-warning' : 'bg-state-success';
+                            return `<tr class="border-b border-surface-border/60 hover:bg-surface-container-low/40 transition-colors">
+                              <td class="py-2.5 px-3">
+                                <div class="font-bold text-primary tabular-nums">${esc(s.cursoCodigo)}</div>
+                                <div class="text-xs text-text-main">${esc(s.cursoNombre)}</div>
+                              </td>
+                              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full bg-surface-container-low text-[11px] font-bold tabular-nums">S-${s.serie} • ${esc(s.paridadSemestre)}</span></td>
+                              <td class="py-2.5 px-3 text-center"><span class="inline-flex w-7 h-7 items-center justify-center rounded-lg bg-primary/10 text-primary font-bold text-xs">${esc(s.codigoSeccion)}</span></td>
+                              <td class="py-2.5 px-3 text-xs text-text-muted">${esc(s.docente)}</td>
+                              <td class="py-2.5 px-3 min-w-[140px]">
+                                <div class="flex items-center justify-between text-xs font-bold tabular-nums mb-1">
+                                  <span class="${isFull ? 'text-state-danger' : 'text-text-main'}">${s.vacantesOcupadas} / ${s.capacidadMaxima}</span>
+                                  <span class="text-[10px] ${isFull ? 'text-state-danger' : 'text-text-muted'}">${isFull ? 'AGOTADA' : `${ratio}%`}</span>
+                                </div>
+                                <div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full ${barColor} rounded-full" style="width:${Math.min(ratio, 100)}%"></div></div>
+                              </td>
+                              <td class="py-2.5 px-3 text-right">
+                                <button type="button" data-add-cap="${s.id}" data-cur-cap="${s.capacidadMaxima}" data-testid="add-vacancies-${esc(s.cursoCodigo)}-${esc(s.codigoSeccion)}" class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-white text-xs font-bold transition-colors">+5 Vacantes</button>
+                              </td>
+                            </tr>`;
+                          })
+                          .join('')
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <form id="adminCreateSectionForm" class="card-elevated p-5 flex flex-col gap-4 border-t-2 border-t-primary/40">
+              <div class="flex flex-wrap justify-between items-center gap-2">
+                <h2 class="text-base font-bold text-text-main m-0 flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-[20px]">add_circle</span>
+                  Abrir Nueva Sección
+                </h2>
+                <span class="text-xs font-semibold text-text-muted">${ov.cursos.length} asignaturas oficiales en ${esc(curSchool?.codigo || '')}</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="md:col-span-2">
+                  <label class="text-[11px] font-bold text-text-muted block mb-1">Asignatura del Plan</label>
+                  <select id="admSecCurso" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-medium">
+                    ${ov.cursos.map((c) => `<option value="${c.id}" ${c.id === state.admSecSelectedCursoId ? 'selected' : ''}>${esc(c.codigo)} (S-${c.serie}) — ${esc(c.nombre)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="text-[11px] font-bold text-text-muted block mb-1">Sección</label>
+                  <input id="admSecCode" required value="C" placeholder="Ej. C" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
+                </div>
+                <div>
+                  <label class="text-[11px] font-bold text-text-muted block mb-1">Vacantes</label>
+                  <input id="admSecCap" type="number" min="1" max="200" value="25" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
+                </div>
+                <div class="md:col-span-2">
+                  <label class="text-[11px] font-bold text-text-muted block mb-1">Docente</label>
+                  <input id="admSecDocente" required value="Dr. Marcos Vega Quispe" placeholder="Docente" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
+                </div>
+                <div>
+                  <label class="text-[11px] font-bold text-text-muted block mb-1">Aula</label>
+                  <input id="admSecAula" required value="Pab. Sistemas S-310" placeholder="Aula" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
+                </div>
+                <div>
+                  <label class="text-[11px] font-bold text-text-muted block mb-1">Día</label>
+                  <select id="admSecDia" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm">
+                    ${['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'].map((d) => `<option value="${d}" ${d === 'SABADO' ? 'selected' : ''}>${d}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="text-[11px] font-bold text-text-muted block mb-1">Horario (Inicio – Fin)</label>
+                  <div class="flex gap-2">
+                    <input id="admSecInicio" value="14:00" class="w-1/2 h-10 px-2 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
+                    <input id="admSecFin" value="16:00" class="w-1/2 h-10 px-2 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
+                  </div>
+                </div>
+                <div>
+                  <label class="text-[11px] font-bold text-text-muted block mb-1">Tipo de Sesión</label>
+                  <select id="admSecTipo" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm">
+                    ${['TEORIA', 'PRACTICA', 'LABORATORIO', 'TALLER'].map((t) => `<option value="${t}">${t}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="md:col-span-2 flex items-end">
+                  <button type="submit" ${ov.cursos.length === 0 ? 'disabled' : ''} class="w-full h-10 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-50 text-white text-sm font-bold shadow-sm transition-colors">Publicar Sección en Oferta</button>
+                </div>
+              </div>
+            </form>
+          </div>`
+        : ''
+    }
+
+    <!-- TAB 2: PLAN DE ESTUDIOS -->
+    ${
+      tab === 'plan'
+        ? `<div class="card-elevated p-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 class="text-base font-bold text-text-main m-0">Plan de Estudios Oficial (${ov.cursos.length} asignaturas)</h2>
+                <p class="text-xs text-text-muted m-0">${esc(curPlanInfo?.programaNombre || curSchool?.nombre || '')} • Plan ${esc(curPlanInfo?.planCodigo || curSchool?.planCodigo || '')}</p>
+              </div>
+              <div class="relative w-full sm:w-72 flex items-center">
+                <span class="material-symbols-outlined absolute left-3 text-text-muted text-[18px]">search</span>
+                <input id="admCourseSearch" type="text" placeholder="Buscar código o asignatura..." value="${esc(state.admCourseSearch)}" class="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs" />
+              </div>
+            </div>
+            <div class="max-h-[460px] overflow-y-auto border border-surface-border rounded-xl">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead class="sticky top-0 bg-surface-container-low border-b border-surface-border z-10 text-text-muted uppercase tracking-wider">
+                  <tr>
+                    <th class="py-2.5 px-3">Código</th>
+                    <th class="py-2.5 px-3">Asignatura</th>
+                    <th class="py-2.5 px-3">Serie / Ciclo</th>
+                    <th class="py-2.5 px-3 text-center">Créd.</th>
+                    <th class="py-2.5 px-3">Tipo</th>
+                    <th class="py-2.5 px-3 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${
+                    visiblePlanCourses.length === 0
+                      ? '<tr><td colspan="6" class="py-6 px-3 text-center text-text-muted">No hay asignaturas que coincidan con el filtro.</td></tr>'
+                      : visiblePlanCourses
+                          .map(
+                            (c) => `<tr class="border-b border-surface-border/60 hover:bg-surface-container-low/40">
+                              <td class="py-2.5 px-3 font-bold text-primary tabular-nums">${esc(c.codigo)}</td>
+                              <td class="py-2.5 px-3 font-medium text-text-main">${esc(c.nombre)}</td>
+                              <td class="py-2.5 px-3 tabular-nums"><span class="px-2 py-0.5 rounded-full bg-surface-container-low font-semibold">S-${c.serie} • C${c.ciclo}</span></td>
+                              <td class="py-2.5 px-3 text-center font-bold tabular-nums">${c.creditos}</td>
+                              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-surface-container-low font-semibold">${esc(c.tipo)}</span></td>
+                              <td class="py-2.5 px-3 text-right">
+                                <button type="button" data-pick-course="${c.id}" class="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-white font-bold transition-colors">Abrir Sección</button>
+                              </td>
+                            </tr>`,
+                          )
+                          .join('')
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>`
+        : ''
+    }
+
+    <!-- TAB 3: CONTROL DE PAGOS -->
+    ${
+      tab === 'pagos'
+        ? `<div class="card-elevated p-5 overflow-x-auto">
+            <h2 class="text-base font-bold text-text-main mb-4">Control de Pagos de Matrícula</h2>
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-surface-container-low border-b border-surface-border uppercase tracking-wider text-text-muted">
+                  <th class="py-2.5 px-3">Estudiante</th>
+                  <th class="py-2.5 px-3">Estado</th>
+                  <th class="py-2.5 px-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${ov.pagos
+                  .map(
+                    (p) => `<tr class="border-b border-surface-border/60 hover:bg-surface-container-low/40">
+                      <td class="py-2.5 px-3"><span class="font-bold text-primary tabular-nums">${esc(p.codigoEstudiante)}</span> — ${esc(p.nombreEstudiante)}</td>
+                      <td class="py-2.5 px-3"><span class="px-2.5 py-0.5 rounded-full font-bold ${payBadge(p.estado)}">${esc(p.estado)}</span></td>
+                      <td class="py-2.5 px-3 text-right space-x-1.5">
+                        <button type="button" data-adm-pay="${p.id}" data-adm-estado="APROBADO" class="px-2.5 py-1 rounded-lg bg-unsch-success-bg hover:opacity-80 text-state-success font-bold">Aprobar</button>
+                        <button type="button" data-adm-pay="${p.id}" data-adm-estado="PENDIENTE" class="px-2.5 py-1 rounded-lg bg-unsch-amber-bg hover:opacity-80 text-state-warning font-bold">Pendiente</button>
+                        <button type="button" data-adm-pay="${p.id}" data-adm-estado="RECHAZADO" class="px-2.5 py-1 rounded-lg bg-unsch-alert-bg hover:opacity-80 text-state-danger font-bold">Rechazar</button>
+                      </td>
+                    </tr>`,
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`
+        : ''
+    }
+
+    <!-- TAB 4: AUDITORÍA -->
+    ${
+      tab === 'auditoria'
+        ? `<div class="card-elevated p-5">
+            <h2 class="text-base font-bold text-text-main mb-4">Bitácora de Auditoría Reciente</h2>
+            <div class="max-h-[460px] overflow-y-auto divide-y divide-surface-border/60 text-xs">
+              ${ov.auditoria
+                .map(
+                  (a) => `<div class="py-2.5 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2">
+                        <span class="font-bold text-text-main">${esc(a.accion)}</span>
+                        <span class="text-text-muted">${esc(a.entidad)} ${esc(a.entidadId || '')}</span>
+                      </div>
+                      <div class="text-[11px] text-text-muted mt-0.5">${esc(a.username || 'Sistema')} • ${esc(a.createdAt)}</div>
+                    </div>
+                    <span class="px-2.5 py-0.5 rounded-full font-bold flex-shrink-0 ${a.resultado === 'EXITO' ? 'bg-unsch-success-bg text-state-success' : 'bg-unsch-alert-bg text-state-danger'}">${esc(a.resultado)}</span>
+                  </div>`,
+                )
+                .join('')}
+            </div>
+          </div>`
+        : ''
+    }
   </div>`;
 }
 
@@ -1569,6 +1594,7 @@ function render() {
   const logoutBtn = document.getElementById('logoutBtn');
   if (logoutBtn) {
     logoutBtn.addEventListener('click', () => {
+      void api('/api/auth/logout', { method: 'POST' }).catch(() => {});
       state.token = null;
       state.user = null;
       state.profile = null;
@@ -1656,6 +1682,23 @@ function render() {
     });
   });
 
+  const saveDraftBtn = document.getElementById('saveDraftBtn');
+  if (saveDraftBtn) {
+    saveDraftBtn.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/enrollments/draft', {
+          method: 'PUT',
+          body: JSON.stringify({ seccionIds: state.selectedIds }),
+        });
+        state.flashSuccess = `Borrador guardado (versión ${res.draft?.version ?? 1}, ${state.selectedIds.length} sección(es)). No reserva cupos.`;
+        render();
+      } catch (err) {
+        state.flashError = err.message;
+        render();
+      }
+    });
+  }
+
   const openConfirmBtn = document.getElementById('openConfirmBtn');
   if (openConfirmBtn) openConfirmBtn.addEventListener('click', () => { state.showModal = true; render(); });
   const cancelConfirmBtn = document.getElementById('cancelConfirmBtn');
@@ -1667,6 +1710,7 @@ function render() {
       try {
         await api('/api/enrollments/confirm', {
           method: 'POST',
+          headers: { 'Idempotency-Key': state.idempotencyKey },
           body: JSON.stringify({ seccionIds: state.selectedIds, idempotencyKey: state.idempotencyKey }),
         });
         state.showModal = false;
@@ -1777,9 +1821,17 @@ function render() {
     });
   }
 
+  document.querySelectorAll('[data-adm-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.admActiveTab = btn.getAttribute('data-adm-tab') || 'secciones';
+      render();
+    });
+  });
+
   document.querySelectorAll('[data-pick-course]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.admSecSelectedCursoId = Number(btn.getAttribute('data-pick-course'));
+      state.admActiveTab = 'secciones';
       render();
       const formEl = document.getElementById('adminCreateSectionForm');
       if (formEl) formEl.scrollIntoView({ behavior: 'smooth', block: 'center' });

@@ -13,7 +13,7 @@
 
 ### Prompt inicial para pegar con los archivos adjuntos
 
-> Lee `PLAN_DESARROLLO_MATRICULA_UNSCH.md` y `SDD_MATRICULA_UNSCH.md`. Inspecciona primero el repositorio actual. Para cada cambio, identifica RF, CU, archivos afectados y pruebas existentes. Compara rutas, configuración Wrangler y reglas académicas con el SDD y señala las divergencias con ruta y línea. Mantén el frontend y el Worker como un monolito modular con siete módulos de negocio y un Worker por entorno. Aplica únicamente la tarea que te indique. Al concluir, informa qué cambió, qué comandos ejecutaste, sus resultados observados y qué quedó pendiente. Usa datos sintéticos y recursos locales o del entorno de prueba acordado.
+> Lee `PLAN_DESARROLLO_MATRICULA_UNSCH_ACTUALIZADO.md` y `SDD_MATRICULA_UNSCH_ACTUALIZADO.md`. Inspecciona primero el repositorio actual. Para cada cambio, identifica RF, CU, archivos afectados y pruebas existentes. Compara rutas, configuración Wrangler y reglas académicas con el SDD y señala las divergencias con ruta y línea. Mantén el frontend y el Worker como un monolito modular con siete módulos de negocio y un Worker por entorno. Aplica únicamente la tarea que te indique. Al concluir, informa qué cambió, qué comandos ejecutaste, sus resultados observados y qué quedó pendiente. Usa datos sintéticos y recursos locales o del entorno de prueba acordado.
 
 ## Alcance y estado de la entrega
 

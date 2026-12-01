@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS planes_estudio (
   creditos_regulares INTEGER NOT NULL DEFAULT 22 CHECK (creditos_regulares > 0),
   creditos_excelencia INTEGER NOT NULL DEFAULT 26 CHECK (creditos_excelencia >= creditos_regulares),
   creditos_minimos INTEGER NOT NULL DEFAULT 12 CHECK (creditos_minimos >= 0),
+  creditos_grado INTEGER NOT NULL DEFAULT 210 CHECK (creditos_grado >= 0),
+  creditos_ingles INTEGER NOT NULL DEFAULT 6 CHECK (creditos_ingles >= 0),
+  eventos_academicos_min INTEGER NOT NULL DEFAULT 5 CHECK (eventos_academicos_min >= 0),
   activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
   UNIQUE (programa_id, codigo)
 );
@@ -67,6 +70,9 @@ CREATE TABLE IF NOT EXISTS plan_cursos (
   paridad_semestre TEXT NOT NULL DEFAULT 'IMPAR' CHECK (paridad_semestre IN ('IMPAR', 'PAR')),
   creditos INTEGER NOT NULL CHECK (creditos >= 0 AND creditos <= 24),
   tipo TEXT NOT NULL DEFAULT 'OBLIGATORIO' CHECK (tipo IN ('OBLIGATORIO', 'ELECTIVO')),
+  area_curricular TEXT NOT NULL DEFAULT 'Estudios de especialidad',
+  es_no_exonerable INTEGER NOT NULL DEFAULT 0 CHECK (es_no_exonerable IN (0, 1)),
+  creditos_requisito INTEGER NOT NULL DEFAULT 0 CHECK (creditos_requisito >= 0),
   UNIQUE (plan_id, curso_id)
 );
 
@@ -86,7 +92,7 @@ CREATE TABLE IF NOT EXISTS periodos_academicos (
   nombre TEXT NOT NULL,
   fecha_inicio TEXT NOT NULL,
   fecha_fin TEXT NOT NULL,
-  estado TEXT NOT NULL DEFAULT 'PLANIFICADO' CHECK (estado IN ('PLANIFICADO', 'ACTIVO', 'CERRADO')),
+  estado TEXT NOT NULL DEFAULT 'CONFIGURACION' CHECK (estado IN ('PLANIFICADO', 'CONFIGURACION', 'ACTIVO', 'CERRADO')),
   fase TEXT NOT NULL DEFAULT 'Fase Regular'
 );
 
@@ -176,6 +182,7 @@ CREATE TABLE IF NOT EXISTS matriculas (
   total_creditos INTEGER NOT NULL CHECK (total_creditos > 0),
   idempotency_key TEXT NOT NULL,
   selection_fingerprint TEXT NOT NULL DEFAULT '',
+  politica_version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (estudiante_id, periodo_id),
   UNIQUE (estudiante_id, periodo_id, idempotency_key)
@@ -230,6 +237,42 @@ CREATE TABLE IF NOT EXISTS ordenes_pago (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 20. Borradores de Seleccion de Matricula (CU-12 con version optimista)
+CREATE TABLE IF NOT EXISTS borradores_matricula (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  estudiante_id INTEGER NOT NULL REFERENCES estudiantes(id) ON DELETE CASCADE,
+  periodo_id INTEGER NOT NULL REFERENCES periodos_academicos(id) ON DELETE RESTRICT,
+  seccion_ids_json TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (estudiante_id, periodo_id)
+);
+
+-- 21. Ventanas de Matricula por Grupo/Cohorte en America/Lima (RF-16 / CU-10)
+CREATE TABLE IF NOT EXISTS ventanas_matricula (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  periodo_id INTEGER NOT NULL REFERENCES periodos_academicos(id) ON DELETE CASCADE,
+  condicion_academica TEXT NOT NULL CHECK (condicion_academica IN ('REGULAR', 'TERCIO_SUPERIOR', 'OBSERVADO')),
+  cohorte TEXT NOT NULL DEFAULT 'REGULAR' CHECK (cohorte IN ('REGULAR', 'INGRESANTE')),
+  inicio_iso TEXT NOT NULL,
+  cierre_iso TEXT NOT NULL,
+  habilitada_oti INTEGER NOT NULL DEFAULT 1 CHECK (habilitada_oti IN (0, 1)),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (periodo_id, condicion_academica, cohorte)
+);
+
+-- 22. Politicas Academicas Versionadas por Periodo y Condicion (RF-20 / CU-14)
+CREATE TABLE IF NOT EXISTS politicas_academicas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  periodo_id INTEGER NOT NULL REFERENCES periodos_academicos(id) ON DELETE CASCADE,
+  plan_id INTEGER REFERENCES planes_estudio(id) ON DELETE CASCADE,
+  condicion_academica TEXT NOT NULL CHECK (condicion_academica IN ('REGULAR', 'TERCIO_SUPERIOR', 'OBSERVADO')),
+  max_creditos INTEGER NOT NULL CHECK (max_creditos BETWEEN 1 AND 30),
+  version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+  vigente INTEGER NOT NULL DEFAULT 1 CHECK (vigente IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Indices para optimizacion de consultas frecuentes
 CREATE INDEX IF NOT EXISTS idx_escuelas_facultad ON escuelas(facultad_id);
 CREATE INDEX IF NOT EXISTS idx_plan_cursos_plan_serie ON plan_cursos(plan_id, serie);
@@ -239,6 +282,9 @@ CREATE INDEX IF NOT EXISTS idx_horarios_seccion ON horarios(seccion_id);
 CREATE INDEX IF NOT EXISTS idx_matriculas_est_per ON matriculas(estudiante_id, periodo_id);
 CREATE INDEX IF NOT EXISTS idx_pagos_est_per ON pagos(estudiante_id, periodo_id);
 CREATE INDEX IF NOT EXISTS idx_ordenes_pago_est_per ON ordenes_pago(estudiante_id, periodo_id);
+CREATE INDEX IF NOT EXISTS idx_borradores_est_per ON borradores_matricula(estudiante_id, periodo_id);
+CREATE INDEX IF NOT EXISTS idx_ventanas_periodo ON ventanas_matricula(periodo_id, condicion_academica);
+CREATE INDEX IF NOT EXISTS idx_politicas_periodo_vig ON politicas_academicas(periodo_id, condicion_academica, vigente);
 CREATE INDEX IF NOT EXISTS idx_kardex_est ON kardex_aprobados(estudiante_id);
 CREATE INDEX IF NOT EXISTS idx_auditoria_created ON auditoria(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sesiones_revocadas_exp ON sesiones_revocadas(expires_at);

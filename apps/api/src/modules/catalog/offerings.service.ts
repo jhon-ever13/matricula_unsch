@@ -41,6 +41,28 @@ export async function getActivePeriod(db: D1Database): Promise<ActivePeriodRow> 
   return row;
 }
 
+export async function getCurrentOrLatestPeriod(db: D1Database): Promise<ActivePeriodRow | null> {
+  const active = await db
+    .prepare(
+      `SELECT id, codigo, nombre, fecha_inicio, fecha_fin, estado, fase
+       FROM periodos_academicos
+       WHERE estado = 'ACTIVO'
+       ORDER BY id DESC
+       LIMIT 1`,
+    )
+    .first<ActivePeriodRow>();
+  if (active) return active;
+
+  return db
+    .prepare(
+      `SELECT id, codigo, nombre, fecha_inicio, fecha_fin, estado, fase
+       FROM periodos_academicos
+       ORDER BY id DESC
+       LIMIT 1`,
+    )
+    .first<ActivePeriodRow>();
+}
+
 export async function getPortalPublicInfo(db: D1Database) {
   const period = await getActivePeriod(db);
   const stats = await db

@@ -63,26 +63,123 @@ flowchart TB
 
 Los C4 de contexto, contenedores y componentes se mantienen en el capítulo 3 del informe. La caché pública solo sirve el catálogo, los horarios u otras consultas autorizadas. La confirmación lee el estado transaccional.
 
-## 3. Trazabilidad de la numeración anterior
 
 Los identificadores de las columnas «Informe» son los vigentes. La tabla permite trasladar pruebas y hallazgos del SDD anterior sin duplicar requerimientos.
+# 1.10. Criterios de aceptación y matriz de trazabilidad de requisitos
 
-| RF del texto adjunto | Informe | CU |
-| --- | --- | --- |
-| RF-01 Autenticación | RF-01 | CU-01 |
-| RF-02 Portal y turnos | RF-02, RF-03, RF-16 | CU-02, CU-07, CU-10 |
-| RF-03 Oferta | RF-04 | CU-02 |
-| RF-04 Prerrequisitos | RF-05 | CU-02, CU-04, CU-05 |
-| RF-05 Horarios y duplicidad | RF-06 | CU-04, CU-05 |
-| RF-06 Créditos | RF-07, RF-20 | CU-04, CU-05, CU-14 |
-| RF-07 Pagos | RF-11, RF-12 | CU-03, CU-05 |
-| RF-08 Confirmación e idempotencia | RF-08, RF-09, RF-10 | CU-05 |
-| RF-09 Cupos agotados | RF-09, RF-19 | CU-05, CU-13 |
-| RF-10 Constancia | RF-14 | CU-06 |
-| RF-11 Administración | RF-03, RF-12, RF-13, RF-15 | CU-07 a CU-09 |
-| RF-12 Auditoría | RF-15, RNF-10 | CU-07 a CU-09 |
+## 1.10.1 Escenarios prioritarios
 
-RF-17, RF-18 y RF-21 se mantienen según el informe. Para RNF del texto adjunto, la correspondencia es `01 → 04` (seguridad), `02 → 02, 03` (concurrencia y consistencia), `03 → 01` (rendimiento), `04 → 05` (caché y privacidad), `05 → 08` (usabilidad), `06 → 10, 11` (auditoría y migraciones), `07 → 06, 09, 11` (ejecución y separación modular) y `08 → 11` (automatización). Mantener el catálogo completo de RNF del informe.
+Los siguientes escenarios de aceptación describen el comportamiento que se verificará. Al ejecutar las pruebas se registrarán el resultado, la evidencia y la versión evaluada.
+
+### CA-01. Prerrequisito desaprobado
+
+- **Dado** que `EST-01` desaprobó `IS-301` con nota `09`
+- **Y** el curso `IS-401` exige haber aprobado `IS-301`
+- **Cuando** `EST-01` consulta los cursos elegibles e intenta validar una sección de `IS-401`
+- **Entonces** `IS-401` no se habilita para selección
+- **Y** la validación identifica `IS-301` como prerrequisito pendiente
+
+### CA-02. Validación de horarios el mismo día
+
+- **Dado** que una sección seleccionada se dicta el lunes de `08:00` a `10:00`
+- **Cuando** se valida una sección de otro curso que empieza el lunes a `<inicio>` y termina a las `11:00`
+- **Entonces** el resultado por horario es `<resultado>`
+
+**Ejemplos:**
+
+| inicio | resultado |
+| :--- | :--- |
+| `09:00` | rechazo `CRUCE_HORARIO` |
+| `10:00` | horario compatible |
+
+### CA-03. Validación del tope de créditos
+
+- **Dado** un estudiante con condición `<condición>` y selección válida en las demás reglas
+- **Cuando** valida una carga de `<créditos>` créditos
+- **Entonces** el resultado es `<resultado>`
+
+**Ejemplos:**
+
+| condición | créditos | resultado |
+| :--- | :---: | :--- |
+| `GENERAL` | 22 | carga permitida |
+| `GENERAL` | 23 | rechazo `EXCESO_CREDITOS` |
+| `INVICTO acreditado` | 26 | carga permitida |
+| `INVICTO acreditado` | 27 | rechazo `EXCESO_CREDITOS` |
+
+### CA-04. Disputa por la última vacante
+
+- **Dado** que una sección de un periodo activo tiene una vacante
+- **Y** 30 estudiantes distintos cumplen las demás condiciones de matrícula
+- **Cuando** envían sus confirmaciones de forma concurrente
+- **Entonces** se obtiene un `HTTP 201` y 29 `HTTP 409` con `VACANTES_AGOTADAS`
+- **Y** se registra exactamente un nuevo detalle para la sección y quedan cero vacantes
+
+### CA-05. Reintento idempotente de una confirmación exitosa
+
+- **Dado** que `EST-01` confirmó una selección con la clave de intento `K-01`
+- **Cuando** reenvía la misma selección y clave después de perder la respuesta
+- **Entonces** el sistema devuelve la matrícula original
+- **Y** los detalles y el descuento de cupos permanecen iguales tras el reintento
+
+### CA-06. Orden de pago pendiente
+
+- **Dado** que `EST-02` tiene una orden `PENDIENTE` para el periodo activo
+- **Cuando** intenta confirmar una selección académicamente válida y con vacantes
+- **Entonces** la confirmación se rechaza con `PAGO_PENDIENTE`
+- **Y** la matrícula, sus detalles y los cupos no cambian
+
+### CA-07. Reversión ante un fallo de una sección
+
+- **Dado** un intento elegible con dos secciones que pasan la validación previa
+- **Cuando** la segunda sección falla durante el lote de confirmación
+- **Entonces** se revierten la cabecera, los detalles, el consumo de cupos, el resultado de idempotencia y el evento de éxito de ese intento.
+
+### CA-08. Recuperación del resultado desde otra sesión
+
+- **Dado** que `EST-01` perdió la respuesta después de que su matrícula quedó confirmada
+- **Cuando** vuelve a iniciar sesión y consulta el estado del periodo
+- **Entonces** ve el estado `CONFIRMADA` y puede obtener la constancia original
+
+### CA-09. Cierre de una ventana de confirmación
+
+- **Dado** un periodo activo y una ventana asignada de `08:00` a `10:00` en `America/Lima`
+- **Cuando** el estudiante envía un intento nuevo a las `10:00`
+- **Entonces** el sistema rechaza la confirmación por ventana cerrada
+- **Y** mantiene disponibles la consulta de estado y la recuperación de una confirmación previa
+
+### CA-10. Alternativas ante cupo agotado
+
+- **Dado** que el estudiante seleccionó dos cursos y una de las secciones se agota al confirmar
+- **Cuando** el sistema procesa el rechazo por cupo
+- **Entonces** conserva la selección del otro curso
+- **Y** muestra las secciones del curso afectado que tienen disponibilidad consultada y no causan un cruce
+
+---
+
+## 1.10.2 Matriz de trazabilidad
+lee requerimientos_funcionales.md y requerimientos_no_funcionales.md 
+**Base** identifica requisitos de la versión inicial reportados por el equipo. La fila de `RF-11` y `RF-12` corresponde a una integración requerida y pendiente de prueba con el proveedor. La evidencia de los criterios revisados queda pendiente de verificación, incluidos los límites de módulos y el despliegue único del backend. Cada prueba deberá registrar resultado, versión y referencia de evidencia. Los identificadores RF y RNF se mantendrán en el SDD y en los capítulos de pruebas.
+
+| Requisitos | Módulo o componente | Verificación prevista y evidencia para el informe | Estado |
+| :--- | :--- | :--- | :--- |
+| **RF-01, RNF-04**<br>Autenticación, sesiones y autorización | Identidad y autorización | E2E de inicio y cierre de sesión, integración de `401` y `403`, y prueba de titularidad de constancia. Revisar configuración de sesión y secretos. | — |
+| **RF-02, RF-04**<br>Estructura, catálogo y horarios | Académico | Contrastar rutas públicas con los datos semilla y revisar en la interfaz las relaciones entre plan, oferta y horarios. | — |
+| **RF-03, RF-13**<br>Administración académica | Académico y Vacantes | E2E de apertura y cierre, gestión de horarios y cambios de capacidad. Integración de la edición de cupos concurrente con una confirmación. | — |
+| **RF-05, RF-06, RF-07**<br>Reglas académicas | Académico y Matrícula | CA-01 a CA-03 más curso duplicado y curso aprobado. Verificar que validación previa y confirmación apliquen los mismos contratos y reglas. | — |
+| **RF-08, RF-09, RNF-02, RNF-03**<br>Confirmación y vacantes en D1 | Matrícula, Vacantes, Auditoría y D1 | CA-04 y CA-07, confirmaciones con claves distintas del mismo estudiante, y comprobación en D1 de la reversión de detalles, cupos, idempotencia y auditoría de éxito. | — |
+| **RF-10**<br>Idempotencia | Matrícula e idempotencia | CA-05, reintento simultáneo, reutilización con distinta selección y recuperación tras el cierre. Comparar matrícula y cupos. | — |
+| **RF-11, RF-12**<br>Izipay Sandbox y habilitación | Pagos y Matrícula | CA-06 y CU-03 en Izipay Sandbox. Probar aprobación, rechazo, firma inválida, datos no coincidentes y duplicados. Verificar que una conciliación autorizada aplica solo un resultado comprobado. | — |
+| **RF-14**<br>Constancia y almacenamiento | Constancias y adaptador R2 | E2E de constancia, código estable y titularidad. Si se usa R2, comprobar reintento de constancia tras un fallo sin duplicar matrícula ni consumir otro cupo. | — |
+| **RF-15, RNF-10**<br>Auditoría y observabilidad | Auditoría, Vacantes y observabilidad | Cruzar historial y ocupación tras un cambio autorizado o un rechazo. Vincular los pasos de los módulos con un mismo identificador de solicitud. | — |
+| **RNF-01, RNF-05, RNF-06, RNF-07** | Workers, caché, frontend y D1 | Reporte de latencia, cabeceras y frescura, tamaño del paquete inicial, plan de consultas y cursor de auditoría. Reporte k6 por perfil y operación, cabeceras y frescura, tamaño del paquete inicial, plan de consultas y prueba de continuidad entre arranques del Worker. | — |
+| **RNF-08, RNF-09, RNF-11, RNF-12**<br>Interfaz, arquitectura, entrega y operación | Interfaz, módulos del backend y CI/CD | Evaluación manual y Lighthouse. Revisar contratos y propiedad de datos en el SDD, validar cero ciclos e importaciones privadas en CI y comprobar una unidad de despliegue del backend por entorno. Adjuntar evidencia de consumo. | — |
+| **RF-16, RF-17, RF-22** | Turnos, ficha y seguimiento | CA-08, CA-09 y OTI-01 a OTI-03. Verificar ficha visible y oferta vacía antes del turno, apertura solo para el grupo habilitado y recuperación de una confirmación previa. | Por verificar |
+| **RF-18, RF-19** | Selección y alternativas | Reabrir un borrador después de que cambie la oferta. CA-10 y variante sin secciones compatibles. | |
+| **RF-20** | Políticas académicas | Verificar topes por condición para dos periodos, versión aplicada y conservación de una matrícula anterior. ||
+| **RNF-13** | Recuperación de datos | Registro de restauración aislada con duración, punto recuperado y comparación de integridad. |  |
+| **RF-21** | Rectificación | Pruebas de sustitución exitosa y de reversión con cupo agotado, previa validación de reglas y permisos. | |
+
 
 ## 4. Datos y confirmación de matrícula
 

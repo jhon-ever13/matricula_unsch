@@ -2,7 +2,7 @@ import type { D1Database } from '../../db/d1-types.ts';
 import type { PaymentRecord, PaymentStatus } from '../../shared.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { verifyHmacSha256Hex } from '../auth/crypto.ts';
-import { getActivePeriod } from '../catalog/offerings.service.ts';
+import { getActivePeriod, getCurrentOrLatestPeriod } from '../catalog/offerings.service.ts';
 
 export interface PaymentGatewayPort {
   readonly adapterName: string;
@@ -51,7 +51,7 @@ export async function getPaymentForStudent(
   db: D1Database,
   estudianteId: number,
 ): Promise<PaymentRecord> {
-  const period = await getActivePeriod(db);
+  const period = (await getCurrentOrLatestPeriod(db)) ?? (await getActivePeriod(db));
   const existing = await db
     .prepare(
       `SELECT p.id, p.estudiante_id, p.periodo_id, pa.codigo AS periodo_codigo,
@@ -345,7 +345,13 @@ export async function processIzipayResult(
     clientIp: string;
   },
 ): Promise<
-  | { ok: true; duplicate: boolean; order: PaymentOrderRecord; payment: PaymentRecord }
+  | {
+      ok: true;
+      duplicate: boolean;
+      indeterminate: boolean;
+      order: PaymentOrderRecord;
+      payment: PaymentRecord;
+    }
   | { ok: false; status: number; code: string; message: string }
 > {
   const secret = params.hashKey || DEFAULT_IZIPAY_SANDBOX_HASH_KEY;
@@ -419,21 +425,29 @@ export async function processIzipayResult(
     };
   }
 
-  // Idempotencia: un resultado duplicado conserva el estado APROBADO ya consolidado (SDD §5)
+  // Idempotencia: un resultado duplicado conserva el estado APROBADO ya consolidado (SDD §5 / CU-03 5.A)
   if (orderRow.estado === 'APROBADO') {
     const payment = await getPaymentForStudent(db, orderRow.estudiante_id);
-    return { ok: true, duplicate: true, order: mapOrderRow(orderRow), payment };
+    return {
+      ok: true,
+      duplicate: true,
+      indeterminate: false,
+      order: mapOrderRow(orderRow),
+      payment,
+    };
   }
 
   const normalized = params.status.trim().toUpperCase();
   let nextStatus: PaymentStatus = 'PENDIENTE';
+  let indeterminate = false;
   if (['AUTHORIZED', 'PAID', 'APROBADO', '00'].includes(normalized)) {
     nextStatus = 'APROBADO';
   } else if (['DECLINED', 'REFUSED', 'RECHAZADO', 'FAILED'].includes(normalized)) {
     nextStatus = 'RECHAZADO';
   } else {
-    // Resultado incierto permanece PENDIENTE hasta verificacion (SDD §5)
+    // CU-03 4.F: 021, COMMUNICATION_ERROR o desenlace indeterminado mantiene PENDIENTE
     nextStatus = 'PENDIENTE';
+    indeterminate = true;
   }
 
   await db
@@ -468,11 +482,53 @@ export async function processIzipayResult(
       transactionId: params.transactionId,
       rawStatus: normalized,
       estadoResultante: nextStatus,
+      indeterminate,
     },
     ipOrigen: params.clientIp,
   });
 
   const updatedOrder = (await getPaymentOrderByIdOrNumber(db, params.orderNumber))!;
   const payment = await getPaymentForStudent(db, orderRow.estudiante_id);
-  return { ok: true, duplicate: false, order: updatedOrder, payment };
+  return { ok: true, duplicate: false, indeterminate, order: updatedOrder, payment };
+}
+
+export async function reconcilePaymentOrderAdmin(
+  db: D1Database,
+  params: {
+    usuarioId: number;
+    idOrNumber: string;
+    clientIp: string;
+  },
+): Promise<
+  | { ok: true; order: PaymentOrderRecord; message: string }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const order = await getPaymentOrderByIdOrNumber(db, params.idOrNumber);
+  if (!order) {
+    return { ok: false, status: 404, code: 'ORDEN_NO_ENCONTRADA', message: 'Orden de pago no encontrada.' };
+  }
+
+  await recordAudit(db, {
+    usuarioId: params.usuarioId,
+    accion: 'CONCILIAR_ORDEN_PAGO',
+    entidad: 'ordenes_pago',
+    entidadId: order.orderNumber,
+    resultado: 'EXITO',
+    detalle: {
+      orderNumber: order.orderNumber,
+      estadoPersistido: order.estado,
+      firmaVerificada: order.firmaVerificada,
+      ambiente: order.ambiente,
+    },
+    ipOrigen: params.clientIp,
+  });
+
+  return {
+    ok: true,
+    order,
+    message:
+      order.estado === 'APROBADO'
+        ? 'La orden ya cuenta con aprobación verificada y persistida.'
+        : 'Conciliación auditada. La aprobación en Sandbox solo se aplica tras recibir resultado autenticado de Izipay.',
+  };
 }

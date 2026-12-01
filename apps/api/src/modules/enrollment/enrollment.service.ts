@@ -2,15 +2,197 @@ import type { D1Database } from '../../db/d1-types.ts';
 import type {
   EnrollmentReceipt,
   EnrollmentReceiptItem,
+  OfferingSection,
   ScheduleBlock,
   ValidationResult,
 } from '../../shared.ts';
-import { evaluateEnrollmentEligibility } from '../../shared.ts';
+import { detectScheduleConflicts, evaluateEnrollmentEligibility } from '../../shared.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { getStudentPlanId, getStudentProfileById } from '../auth/auth.service.ts';
 import type { SelectiveCacheService } from '../cache/cache.service.ts';
-import { getActivePeriod, getSectionsByIds } from '../catalog/offerings.service.ts';
+import {
+  getActivePeriod,
+  getCurrentOrLatestPeriod,
+  getOfferingsCatalog,
+  getSectionsByIds,
+} from '../catalog/offerings.service.ts';
 import { getPaymentForStudent } from '../payments/payments.service.ts';
+
+export async function getEffectiveCreditPolicy(
+  db: D1Database,
+  params: {
+    periodoId: number;
+    planId: number;
+    condicionAcademica: 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
+    fallbackMax: number;
+  },
+): Promise<{ maxCredits: number; policyVersion: number }> {
+  const row = await db
+    .prepare(
+      `SELECT max_creditos, version
+       FROM politicas_academicas
+       WHERE periodo_id = ?
+         AND condicion_academica = ?
+         AND vigente = 1
+         AND (plan_id = ? OR plan_id IS NULL)
+       ORDER BY CASE WHEN plan_id = ? THEN 0 ELSE 1 END, version DESC
+       LIMIT 1`,
+    )
+    .bind(params.periodoId, params.condicionAcademica, params.planId, params.planId)
+    .first<{ max_creditos: number; version: number }>();
+
+  if (!row) {
+    return { maxCredits: params.fallbackMax, policyVersion: 1 };
+  }
+  return { maxCredits: row.max_creditos, policyVersion: row.version };
+}
+
+export async function evaluateEnrollmentWindow(
+  db: D1Database,
+  estudianteId: number,
+  referenceNowIso?: string,
+): Promise<{
+  periodId: number;
+  periodoCodigo: string;
+  periodoNombre: string;
+  periodoEstado: string;
+  zonaHoraria: 'America/Lima';
+  condicionAcademica: 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
+  cohorte: 'REGULAR' | 'INGRESANTE';
+  grupo: string;
+  inicioLima: string;
+  cierreLima: string;
+  estadoTurno: 'PREVIO' | 'ABIERTO' | 'CERRADO';
+  puedeConfirmar: boolean;
+  reasonCode: string | null;
+  reasonMessage: string | null;
+} | null> {
+  const period = await getCurrentOrLatestPeriod(db);
+  const profile = await getStudentProfileById(db, estudianteId);
+  if (!period || !profile) return null;
+
+  const cohorte: 'REGULAR' | 'INGRESANTE' = profile.cicloActual === 1 ? 'INGRESANTE' : 'REGULAR';
+  const groupLabels = {
+    TERCIO_SUPERIOR: 'Grupo de Excelencia (Invicto / Tercio Superior)',
+    REGULAR: cohorte === 'INGRESANTE' ? 'Cohorte Ingresante (Ciclo I)' : 'Estudiantes Regulares',
+    OBSERVADO: 'Estudiantes en Condición Observada',
+  } as const;
+
+  const win = await db
+    .prepare(
+      `SELECT inicio_iso, cierre_iso, habilitada_oti
+       FROM ventanas_matricula
+       WHERE periodo_id = ? AND condicion_academica = ? AND cohorte = ?
+       LIMIT 1`,
+    )
+    .bind(period.id, profile.condicionAcademica, cohorte)
+    .first<{ inicio_iso: string; cierre_iso: string; habilitada_oti: number }>();
+
+  const defaultInicio = `${period.fecha_inicio}T08:00:00-05:00`;
+  const defaultCierre = `${period.fecha_fin}T23:59:59-05:00`;
+  const inicioLima = win?.inicio_iso ?? defaultInicio;
+  const cierreLima = win?.cierre_iso ?? defaultCierre;
+
+  if (period.estado !== 'ACTIVO') {
+    return {
+      periodId: period.id,
+      periodoCodigo: period.codigo,
+      periodoNombre: period.nombre,
+      periodoEstado: period.estado,
+      zonaHoraria: 'America/Lima',
+      condicionAcademica: profile.condicionAcademica,
+      cohorte,
+      grupo: groupLabels[profile.condicionAcademica],
+      inicioLima,
+      cierreLima,
+      estadoTurno: period.estado === 'CERRADO' ? 'CERRADO' : 'PREVIO',
+      puedeConfirmar: false,
+      reasonCode: 'PERIODO_INACTIVO',
+      reasonMessage: `El periodo ${period.codigo} no está activo para nuevas matrículas (estado: ${period.estado}).`,
+    };
+  }
+
+  if (win) {
+    if (win.habilitada_oti !== 1) {
+      return {
+        periodId: period.id,
+        periodoCodigo: period.codigo,
+        periodoNombre: period.nombre,
+        periodoEstado: period.estado,
+        zonaHoraria: 'America/Lima',
+        condicionAcademica: profile.condicionAcademica,
+        cohorte,
+        grupo: groupLabels[profile.condicionAcademica],
+        inicioLima,
+        cierreLima,
+        estadoTurno: 'CERRADO',
+        puedeConfirmar: false,
+        reasonCode: 'VENTANA_CERRADA',
+        reasonMessage: 'La ventana de matrícula para tu grupo aún no ha sido habilitada por OTI.',
+      };
+    }
+
+    const nowMs = referenceNowIso ? Date.parse(referenceNowIso) : Date.now();
+    const startMs = Date.parse(win.inicio_iso);
+    const endMs = Date.parse(win.cierre_iso);
+
+    // Inicio inclusivo (>=), cierre exclusivo (<) en America/Lima (RF-16 / CA-09)
+    if (Number.isFinite(startMs) && nowMs < startMs) {
+      return {
+        periodId: period.id,
+        periodoCodigo: period.codigo,
+        periodoNombre: period.nombre,
+        periodoEstado: period.estado,
+        zonaHoraria: 'America/Lima',
+        condicionAcademica: profile.condicionAcademica,
+        cohorte,
+        grupo: groupLabels[profile.condicionAcademica],
+        inicioLima,
+        cierreLima,
+        estadoTurno: 'PREVIO',
+        puedeConfirmar: false,
+        reasonCode: 'VENTANA_CERRADA',
+        reasonMessage: `Tu turno de matrícula inicia el ${inicioLima} (America/Lima).`,
+      };
+    }
+
+    if (Number.isFinite(endMs) && nowMs >= endMs) {
+      return {
+        periodId: period.id,
+        periodoCodigo: period.codigo,
+        periodoNombre: period.nombre,
+        periodoEstado: period.estado,
+        zonaHoraria: 'America/Lima',
+        condicionAcademica: profile.condicionAcademica,
+        cohorte,
+        grupo: groupLabels[profile.condicionAcademica],
+        inicioLima,
+        cierreLima,
+        estadoTurno: 'CERRADO',
+        puedeConfirmar: false,
+        reasonCode: 'VENTANA_CERRADA',
+        reasonMessage: `Tu ventana de matrícula cerró el ${cierreLima} (America/Lima).`,
+      };
+    }
+  }
+
+  return {
+    periodId: period.id,
+    periodoCodigo: period.codigo,
+    periodoNombre: period.nombre,
+    periodoEstado: period.estado,
+    zonaHoraria: 'America/Lima',
+    condicionAcademica: profile.condicionAcademica,
+    cohorte,
+    grupo: groupLabels[profile.condicionAcademica],
+    inicioLima,
+    cierreLima,
+    estadoTurno: 'ABIERTO',
+    puedeConfirmar: true,
+    reasonCode: null,
+    reasonMessage: null,
+  };
+}
 
 export async function validateStudentSelection(
   db: D1Database,
@@ -66,16 +248,27 @@ export async function confirmStudentEnrollment(
     seccionIds: number[];
     idempotencyKey: string;
     clientIp: string;
+    requestId?: string;
+    referenceNowIso?: string;
   },
 ): Promise<
   | { ok: true; status: number; idempotentReplay: boolean; receipt: EnrollmentReceipt }
   | { ok: false; status: number; code: string; message: string; details?: unknown }
 > {
-  const period = await getActivePeriod(db);
+  const period = await getCurrentOrLatestPeriod(db);
+  if (!period) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PERIODO_INACTIVO',
+      message: 'No existe un periodo académico configurado.',
+    };
+  }
+
   const normalizedSeccionIds = Array.from(new Set(params.seccionIds)).sort((a, b) => a - b);
   const selectionFingerprint = normalizedSeccionIds.join(',');
 
-  // 1. Verificar idempotencia antes de cualquier validacion de cupos (ambito estudiante + periodo + huella)
+  // 1. Verificar idempotencia ANTES de validar periodo/ventana/cupos (RF-10 & CA-09: recuperable incluso tras cierre)
   const existingByKey = await db
     .prepare(
       `SELECT id, selection_fingerprint FROM matriculas
@@ -98,6 +291,7 @@ export async function confirmStudentEnrollment(
         resultado: 'RECHAZO',
         detalle: {
           code: 'IDEMPOTENCY_CONFLICT',
+          requestId: params.requestId,
           idempotencyKey: params.idempotencyKey,
           expectedFingerprint: existingByKey.selection_fingerprint,
           receivedFingerprint: selectionFingerprint,
@@ -118,6 +312,30 @@ export async function confirmStudentEnrollment(
     }
   }
 
+  // 1b. Para intentos nuevos, exigir periodo ACTIVO y ventana abierta en America/Lima (RF-03, RF-16, CA-09)
+  const windowEval = await evaluateEnrollmentWindow(db, params.estudianteId, params.referenceNowIso);
+  if (!windowEval || !windowEval.puedeConfirmar) {
+    const code = windowEval?.reasonCode ?? 'VENTANA_CERRADA';
+    const message =
+      windowEval?.reasonMessage ?? 'El periodo o ventana de confirmación se encuentra cerrado.';
+    await recordAudit(db, {
+      usuarioId: params.usuarioId,
+      accion: 'CONFIRMAR_MATRICULA',
+      entidad: 'ventanas_matricula',
+      entidadId: `${params.estudianteId}:${period.codigo}`,
+      resultado: 'RECHAZO',
+      detalle: {
+        code,
+        requestId: params.requestId,
+        estadoTurno: windowEval?.estadoTurno ?? 'CERRADO',
+        inicioLima: windowEval?.inicioLima,
+        cierreLima: windowEval?.cierreLima,
+      },
+      ipOrigen: params.clientIp,
+    });
+    return { ok: false, status: 409, code, message };
+  }
+
   // 2. Verificar que no exista ya una matricula CONFIRMADA en el periodo
   const existingPeriodEnrollment = await db
     .prepare(
@@ -135,7 +353,11 @@ export async function confirmStudentEnrollment(
       entidad: 'matriculas',
       entidadId: String(existingPeriodEnrollment.id),
       resultado: 'RECHAZO',
-      detalle: { code: 'MATRICULA_DUPLICADA', codigoVerificacion: existingPeriodEnrollment.codigo_verificacion },
+      detalle: {
+        code: 'MATRICULA_DUPLICADA',
+        requestId: params.requestId,
+        codigoVerificacion: existingPeriodEnrollment.codigo_verificacion,
+      },
       ipOrigen: params.clientIp,
     });
     return {
@@ -146,13 +368,20 @@ export async function confirmStudentEnrollment(
     };
   }
 
-  // 3. Revalidar reglas academicas, pago y cupos contra datos frescos de BD
+  // 3. Revalidar reglas academicas, politica versionada (RF-20), pago y cupos contra datos frescos de BD
   const profile = await getStudentProfileById(db, params.estudianteId);
   if (!profile) {
     return { ok: false, status: 404, code: 'ESTUDIANTE_NO_ENCONTRADO', message: 'Perfil no encontrado.' };
   }
 
   const planId = await getStudentPlanId(db, params.estudianteId);
+  const policy = await getEffectiveCreditPolicy(db, {
+    periodoId: period.id,
+    planId,
+    condicionAcademica: profile.condicionAcademica,
+    fallbackMax: profile.creditosMaximos,
+  });
+
   const payment = await getPaymentForStudent(db, params.estudianteId);
   const approvedSet = new Set(profile.aprobadosCursoIds);
   const sections = await getSectionsByIds(db, {
@@ -176,19 +405,36 @@ export async function confirmStudentEnrollment(
     condicionAcademica: profile.condicionAcademica,
     paymentStatus: payment.estado,
     planLimits: {
-      regular: profile.condicionAcademica === 'REGULAR' ? profile.creditosMaximos : undefined,
-      excelencia: profile.condicionAcademica === 'TERCIO_SUPERIOR' ? profile.creditosMaximos : undefined,
+      regular: profile.condicionAcademica === 'REGULAR' ? policy.maxCredits : undefined,
+      excelencia: profile.condicionAcademica === 'TERCIO_SUPERIOR' ? policy.maxCredits : undefined,
+      observado: profile.condicionAcademica === 'OBSERVADO' ? policy.maxCredits : undefined,
       minimos: 1,
     },
   });
 
   if (!validation.eligible) {
     const primaryIssue = validation.issues[0];
-    const code = primaryIssue?.code ?? 'VALIDACION_FALLIDA';
-    const status =
-      code === 'SECCION_SIN_VACANTES' || code === 'CRUCE_HORARIO' || code === 'CURSO_DUPLICADO'
-        ? 409
-        : 400;
+    const rawCode = primaryIssue?.code ?? 'VALIDACION_FALLIDA';
+    let code: string = rawCode;
+    let status = 422;
+
+    if (rawCode === 'SECCION_SIN_VACANTES') {
+      code = 'VACANTES_AGOTADAS';
+      status = 409;
+    } else if (rawCode === 'CRUCE_HORARIO' || rawCode === 'CURSO_DUPLICADO') {
+      // RF-06 / CA-02: cruce horario y curso duplicado se rechazan con 422
+      status = 422;
+    } else if (rawCode === 'PAGO_NO_APROBADO' && payment.estado === 'PENDIENTE') {
+      code = 'PAGO_PENDIENTE';
+      status = 422;
+    } else if (rawCode === 'LIMITE_CREDITOS' && validation.totalCredits > validation.maxCredits) {
+      code = 'EXCESO_CREDITOS';
+      status = 422;
+    } else if (rawCode === 'PRERREQUISITO_PENDIENTE' || rawCode === 'PAGO_NO_APROBADO' || rawCode === 'LIMITE_CREDITOS') {
+      status = 422;
+    } else {
+      status = 400;
+    }
 
     await recordAudit(db, {
       usuarioId: params.usuarioId,
@@ -196,7 +442,7 @@ export async function confirmStudentEnrollment(
       entidad: 'matriculas',
       entidadId: profile.codigoEstudiante,
       resultado: 'RECHAZO',
-      detalle: { code, issues: validation.issues },
+      detalle: { code, rawCode, requestId: params.requestId, politicaVersion: policy.policyVersion, issues: validation.issues },
       ipOrigen: params.clientIp,
     });
 
@@ -205,7 +451,7 @@ export async function confirmStudentEnrollment(
       status,
       code,
       message: primaryIssue?.message ?? 'La selección no cumple los requisitos de matrícula.',
-      details: validation,
+      details: { ...validation, legacyCode: rawCode, politicaVersion: policy.policyVersion },
     };
   }
 
@@ -216,8 +462,8 @@ export async function confirmStudentEnrollment(
   const statements = [
     db
       .prepare(
-        `INSERT INTO matriculas (codigo_verificacion, estudiante_id, periodo_id, estado, total_creditos, idempotency_key, selection_fingerprint)
-         VALUES (?, ?, ?, 'CONFIRMADA', ?, ?, ?)`,
+        `INSERT INTO matriculas (codigo_verificacion, estudiante_id, periodo_id, estado, total_creditos, idempotency_key, selection_fingerprint, politica_version)
+         VALUES (?, ?, ?, 'CONFIRMADA', ?, ?, ?, ?)`,
       )
       .bind(
         codigoVerificacion,
@@ -226,6 +472,7 @@ export async function confirmStudentEnrollment(
         validation.totalCredits,
         params.idempotencyKey,
         selectionFingerprint,
+        policy.policyVersion,
       ),
     ...sections.map((sec) =>
       db
@@ -318,28 +565,54 @@ export async function confirmStudentEnrollment(
     }
 
     // Violacion CHECK (vacantes_ocupadas <= capacidad_maxima) o guarda activa = 1 -> rollback atomico ejecutado
+    const isVacancyConstraint =
+      rawMsg.includes('CHECK') ||
+      rawMsg.includes('NOT NULL') ||
+      rawMsg.includes('vacantes_ocupadas');
+
+    if (isVacancyConstraint) {
+      await recordAudit(db, {
+        usuarioId: params.usuarioId,
+        accion: 'CONFIRMAR_MATRICULA',
+        entidad: 'secciones',
+        entidadId: normalizedSeccionIds.join(','),
+        resultado: 'RECHAZO',
+        detalle: {
+          code: 'VACANTES_AGOTADAS',
+          legacyCode: 'SECCION_SIN_VACANTES',
+          motivo: 'Concurrencia en última vacante o sección inactiva',
+          rawMsg,
+        },
+        ipOrigen: params.clientIp,
+      });
+
+      return {
+        ok: false,
+        status: 409,
+        code: 'VACANTES_AGOTADAS',
+        message:
+          'Una o más secciones se quedaron sin vacantes durante la confirmación. Ningún cupo fue descontado.',
+        details: { legacyCode: 'SECCION_SIN_VACANTES' },
+      };
+    }
+
+    const correlationId = crypto.randomUUID();
     await recordAudit(db, {
       usuarioId: params.usuarioId,
       accion: 'CONFIRMAR_MATRICULA',
-      entidad: 'secciones',
-      entidadId: normalizedSeccionIds.join(','),
-      resultado: 'RECHAZO',
-      detalle: {
-        code: 'SECCION_SIN_VACANTES',
-        aliasCode: 'VACANTES_AGOTADAS',
-        motivo: 'Concurrencia en última vacante o sección inactiva',
-        rawMsg,
-      },
+      entidad: 'matriculas',
+      entidadId: correlationId,
+      resultado: 'ERROR',
+      detalle: { correlationId, rawMsg },
       ipOrigen: params.clientIp,
     });
 
     return {
       ok: false,
-      status: 409,
-      code: 'SECCION_SIN_VACANTES',
-      message:
-        'Una o más secciones se quedaron sin vacantes durante la confirmación. Ningún cupo fue descontado.',
-      details: { aliasCode: 'VACANTES_AGOTADAS' },
+      status: 500,
+      code: 'ERROR_TECNICO',
+      message: `Error técnico al confirmar matrícula (correlación: ${correlationId}).`,
+      details: { correlationId },
     };
   }
 
@@ -359,7 +632,8 @@ export async function getEnrollmentReceiptByStudent(
   db: D1Database,
   estudianteId: number,
 ): Promise<EnrollmentReceipt | null> {
-  const period = await getActivePeriod(db);
+  const period = await getCurrentOrLatestPeriod(db);
+  if (!period) return null;
   const header = await db
     .prepare(
       `SELECT m.id AS matricula_id, m.codigo_verificacion, m.estado, m.total_creditos, m.created_at,
@@ -482,4 +756,219 @@ export async function getEnrollmentReceiptByStudent(
     },
     items,
   };
+}
+
+/**
+ * CU-10: Consultar turno de matricula (hora peruana America/Lima)
+ */
+export async function getStudentTurnInfo(
+  db: D1Database,
+  estudianteId: number,
+  referenceNowIso?: string,
+) {
+  return evaluateEnrollmentWindow(db, estudianteId, referenceNowIso);
+}
+
+/**
+ * CU-11: Consultar estado persistido de matricula (consulta transaccional directa, incluso tras cierre)
+ */
+export async function getEnrollmentStatusByStudent(db: D1Database, estudianteId: number) {
+  const period = await getCurrentOrLatestPeriod(db);
+  const receipt = await getEnrollmentReceiptByStudent(db, estudianteId);
+  return {
+    periodoCodigo: period?.codigo ?? 'SIN_PERIODO',
+    periodoNombre: period?.nombre ?? 'Sin periodo configurado',
+    periodoEstado: period?.estado ?? 'CERRADO',
+    estado: receipt ? ('CONFIRMADA' as const) : ('SIN_MATRICULA' as const),
+    codigoVerificacion: receipt?.codigoVerificacion ?? null,
+    totalCreditos: receipt?.totalCreditos ?? 0,
+    createdAt: receipt?.createdAt ?? null,
+    constanciaDisponible: receipt !== null,
+  };
+}
+
+/**
+ * CU-12: Guardar y recuperar borrador con version optimista (sin consumir cupos)
+ */
+export async function getEnrollmentDraft(db: D1Database, estudianteId: number) {
+  const period = await getActivePeriod(db);
+  const row = await db
+    .prepare(
+      `SELECT id, seccion_ids_json, version, updated_at
+       FROM borradores_matricula
+       WHERE estudiante_id = ? AND periodo_id = ?
+       LIMIT 1`,
+    )
+    .bind(estudianteId, period.id)
+    .first<{ id: number; seccion_ids_json: string; version: number; updated_at: string }>();
+
+  if (!row) {
+    return {
+      exists: false,
+      periodoCodigo: period.codigo,
+      seccionIds: [] as number[],
+      validSeccionIds: [] as number[],
+      unavailableSeccionIds: [] as number[],
+      version: 0,
+      updatedAt: null as string | null,
+    };
+  }
+
+  let parsedIds: number[] = [];
+  try {
+    const raw = JSON.parse(row.seccion_ids_json);
+    if (Array.isArray(raw)) {
+      parsedIds = raw.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0);
+    }
+  } catch {
+    parsedIds = [];
+  }
+
+  const planId = await getStudentPlanId(db, estudianteId);
+  const profile = await getStudentProfileById(db, estudianteId);
+  const sections =
+    parsedIds.length > 0
+      ? await getSectionsByIds(db, {
+          planId,
+          approvedCourseIds: new Set(profile?.aprobadosCursoIds ?? []),
+          seccionIds: parsedIds,
+        })
+      : [];
+
+  const validSeccionIds = sections
+    .filter((s) => s.activa && s.vacantesDisponibles > 0)
+    .map((s) => s.id);
+  const validSet = new Set(validSeccionIds);
+  const unavailableSeccionIds = parsedIds.filter((id) => !validSet.has(id));
+
+  return {
+    exists: true,
+    periodoCodigo: period.codigo,
+    seccionIds: parsedIds,
+    validSeccionIds,
+    unavailableSeccionIds,
+    version: row.version,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function saveEnrollmentDraft(
+  db: D1Database,
+  params: { estudianteId: number; seccionIds: number[]; expectedVersion?: number },
+): Promise<
+  | { ok: true; seccionIds: number[]; version: number; updatedAt: string }
+  | { ok: false; status: number; code: string; message: string; currentVersion?: number }
+> {
+  const period = await getActivePeriod(db);
+  if (period.estado === 'CERRADO') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PERIODO_CERRADO',
+      message: 'El periodo académico está cerrado y no admite guardar borradores.',
+    };
+  }
+
+  const normalizedIds = Array.from(
+    new Set(params.seccionIds.filter((n) => Number.isInteger(n) && n > 0)),
+  ).sort((a, b) => a - b);
+
+  const existing = await db
+    .prepare(
+      `SELECT id, version FROM borradores_matricula
+       WHERE estudiante_id = ? AND periodo_id = ?
+       LIMIT 1`,
+    )
+    .bind(params.estudianteId, period.id)
+    .first<{ id: number; version: number }>();
+
+  if (!existing) {
+    if (params.expectedVersion !== undefined && params.expectedVersion !== 0) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'VERSION_OBSOLETA',
+        message: 'La versión del borrador no coincide con el estado actual.',
+        currentVersion: 0,
+      };
+    }
+    await db
+      .prepare(
+        `INSERT INTO borradores_matricula (estudiante_id, periodo_id, seccion_ids_json, version, updated_at)
+         VALUES (?, ?, ?, 1, datetime('now'))`,
+      )
+      .bind(params.estudianteId, period.id, JSON.stringify(normalizedIds))
+      .run();
+  } else {
+    if (params.expectedVersion !== undefined && params.expectedVersion !== existing.version) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'VERSION_OBSOLETA',
+        message: 'Otra sesión actualizó el borrador. Recarga la versión más reciente.',
+        currentVersion: existing.version,
+      };
+    }
+    const nextVersion = existing.version + 1;
+    await db
+      .prepare(
+        `UPDATE borradores_matricula
+         SET seccion_ids_json = ?, version = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+      )
+      .bind(JSON.stringify(normalizedIds), nextVersion, existing.id)
+      .run();
+  }
+
+  const updated = await db
+    .prepare(
+      `SELECT version, updated_at FROM borradores_matricula
+       WHERE estudiante_id = ? AND periodo_id = ?
+       LIMIT 1`,
+    )
+    .bind(params.estudianteId, period.id)
+    .first<{ version: number; updated_at: string }>();
+
+  return {
+    ok: true,
+    seccionIds: normalizedIds,
+    version: updated?.version ?? 1,
+    updatedAt: updated?.updated_at ?? new Date().toISOString(),
+  };
+}
+
+/**
+ * CU-13: Revisar secciones alternativas compatibles del mismo curso cuando una seccion se agota
+ */
+export async function getCompatibleAlternativeSections(
+  db: D1Database,
+  params: { estudianteId: number; cursoId: number; selectedSeccionIds: number[] },
+): Promise<{ cursoId: number; alternatives: OfferingSection[] }> {
+  const planId = await getStudentPlanId(db, params.estudianteId);
+  const profile = await getStudentProfileById(db, params.estudianteId);
+  const catalog = await getOfferingsCatalog(db, {
+    planId,
+    approvedCourseIds: new Set(profile?.aprobadosCursoIds ?? []),
+  });
+
+  // Secciones ya elegidas de OTROS cursos (para filtrar cruces horarios)
+  const selectedSet = new Set(params.selectedSeccionIds);
+  const otherSelected = catalog.sections.filter(
+    (s) => selectedSet.has(s.id) && s.cursoId !== params.cursoId,
+  );
+
+  const candidates = catalog.sections.filter(
+    (s) =>
+      s.cursoId === params.cursoId &&
+      s.activa &&
+      s.vacantesDisponibles > 0 &&
+      !selectedSet.has(s.id),
+  );
+
+  const alternatives = candidates.filter((cand) => {
+    const conflicts = detectScheduleConflicts([...otherSelected, cand]);
+    return conflicts.length === 0;
+  });
+
+  return { cursoId: params.cursoId, alternatives };
 }

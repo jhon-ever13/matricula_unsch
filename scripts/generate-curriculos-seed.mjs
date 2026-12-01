@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -7,6 +7,13 @@ const rootDir = resolve(__dirname, '..');
 
 const SOURCE_MD = resolve(rootDir, 'planes_estudio_unsch_por_series.md');
 const TARGET_SQL = resolve(rootDir, 'database/seed/0002_seed_estructura_unsch.sql');
+
+// Planes detallados oficiales por escuela (Plan # -> ruta del .md con tablas completas de prerrequisitos y áreas).
+// Para agregar el plan detallado de otra escuela (ej. Civil #11, Minas #10, Derecho #31, Medicina #35),
+// basta añadir su archivo .md en la raíz o en docs/planes/ y registrarlo aquí.
+const DETAILED_PLAN_OVERRIDES = {
+  12: resolve(rootDir, 'plan_estudios_ingenieria_sistemas_unsch_2018r.md'),
+};
 
 // Facultades 3..9 (1=FIMGC y 2=FCEAC ya están en 0001_seed_unsch.sql)
 const FACULTADES_EXTRA = [
@@ -288,6 +295,102 @@ function formatInsertChunks(header, rows, chunkSize = 200) {
   return chunks.join('\n\n');
 }
 
+const GENERAL_STUDIES_PREFIXES = new Set(['LE', 'MD', 'BI', 'MA', 'FI', 'CS', 'HI', 'AD', 'PS']);
+
+function inferAreaCurricular(serie, codigo) {
+  const prefix = codigo.split('-')[0];
+  if (serie === 100 && GENERAL_STUDIES_PREFIXES.has(prefix)) {
+    return 'Estudios generales';
+  }
+  if (serie <= 200) return 'Estudios específicos';
+  return 'Estudios de especialidad';
+}
+
+/**
+ * Parsea un archivo Markdown detallado de plan de estudios oficial UNSCH
+ * con encabezados `### Serie 100 — Impar (Ciclo I)` y tablas:
+ * | Sigla | Asignatura | Créditos | Tipo | Área curricular | Prerrequisitos |
+ */
+function parseDetailedPlanMarkdown(filePath, maxSerie) {
+  const raw = readFileSync(filePath, 'utf8');
+  const lines = raw.split(/\r?\n/);
+
+  let creditosGrado = null;
+  const gradoMatch = raw.match(/Total mínimo para el grado de bachiller:\*\*\s*(\d+)\s*créditos/i);
+  if (gradoMatch) {
+    creditosGrado = Number(gradoMatch[1]);
+  }
+
+  let currentSerie = null;
+  let currentParidad = null;
+  const items = [];
+
+  for (const line of lines) {
+    const headerMatch = line.match(/^###\s+Serie\s+([1-7]00)\s+[—–-]\s+(Impar|Par)\b/i);
+    if (headerMatch) {
+      currentSerie = Math.min(Number(headerMatch[1]), maxSerie);
+      currentParidad = headerMatch[2].toUpperCase() === 'PAR' ? 'PAR' : 'IMPAR';
+      continue;
+    }
+
+    // Detener lectura de asignaturas cuando empiezan secciones de resumen
+    if (/^##\s+(Resumen de Créditos|Asignaturas Electivas|Requisitos de Grado)/i.test(line)) {
+      currentSerie = null;
+      currentParidad = null;
+      continue;
+    }
+
+    if (currentSerie && currentParidad && line.startsWith('| **')) {
+      const cols = line.split('|').map((c) => c.trim());
+      // cols: ['', '**LE-181**', 'Comunicación Oral y Escrita', '3', 'Obligatorio', 'Estudios generales', 'Ninguno', '']
+      if (cols.length < 7) continue;
+
+      const codigo = cols[1].replace(/\*\*/g, '').trim().toUpperCase();
+      const nombre = cols[2].replace(/\s+/g, ' ').trim();
+      const creditos = parseCredits(cols[3]);
+      const rawTipo = cols[4];
+      const areaCurricular = cols[5].replace(/\s+/g, ' ').trim() || inferAreaCurricular(currentSerie, codigo);
+      const rawPrereq = cols[6];
+
+      const tipo = /electiv/i.test(rawTipo) ? 'ELECTIVO' : 'OBLIGATORIO';
+      const esNoExonerable = /no\s+exonerable/i.test(rawTipo) ? 1 : 0;
+
+      let creditosRequisito = 0;
+      const credReqMatch = rawPrereq.match(/(?:>=|≥|>0)\s*(\d+)\s*cr[eé]ditos/i);
+      if (credReqMatch) {
+        creditosRequisito = Number(credReqMatch[1]);
+      }
+
+      const prereqCodigos = [];
+      if (!/^ninguno$/i.test(rawPrereq.trim())) {
+        const codeMatches = rawPrereq.matchAll(/\b([A-Z]{2,4}-\d{3}[A-Z]?)\b/g);
+        for (const cm of codeMatches) {
+          const pc = cm[1].toUpperCase();
+          if (pc !== codigo && !prereqCodigos.includes(pc)) {
+            prereqCodigos.push(pc);
+          }
+        }
+      }
+
+      items.push({
+        codigo,
+        nombre,
+        creditos,
+        serie: currentSerie,
+        paridad: currentParidad,
+        ciclo: seriesToCycle(currentSerie, currentParidad),
+        tipo,
+        areaCurricular,
+        esNoExonerable,
+        creditosRequisito,
+        prereqCodigos,
+      });
+    }
+  }
+
+  return { creditosGrado, items };
+}
+
 function generate() {
   const md = readFileSync(SOURCE_MD, 'utf8');
   const lines = md.split(/\r?\n/);
@@ -322,6 +425,8 @@ function generate() {
 
   const newCourses = [];
   const planCourses = [];
+  const planPrereqLinks = [];
+  const planDegreeUpdates = [];
   let nextPlanCourseId = 101;
   let totalParsedItems = 0;
   let skippedPlaceholders = 0;
@@ -331,6 +436,74 @@ function generate() {
     if (!meta) throw new Error(`Falta mapeo para plan #${plan.planNum}`);
 
     const seenInPlan = new Set();
+    const overridePath = DETAILED_PLAN_OVERRIDES[plan.planNum];
+
+    if (overridePath && existsSync(overridePath)) {
+      const detailed = parseDetailedPlanMarkdown(overridePath, meta.maxSerie);
+      if (detailed.creditosGrado) {
+        planDegreeUpdates.push({ planId: meta.planId, creditosGrado: detailed.creditosGrado });
+      }
+      const planCourseIdByCode = new Map();
+
+      for (const item of detailed.items) {
+        totalParsedItems++;
+        if (seenInPlan.has(item.codigo)) {
+          throw new Error(`Colisión inesperada de código ${item.codigo} dentro del plan detallado #${plan.planNum}`);
+        }
+        seenInPlan.add(item.codigo);
+
+        let reg = courseRegistry.get(item.codigo);
+        if (!reg) {
+          const cid = nextCourseId++;
+          const hrs = estimateHours(item.creditos);
+          reg = { id: cid, existing: false };
+          courseRegistry.set(item.codigo, reg);
+          newCourses.push({
+            id: cid,
+            codigo: item.codigo,
+            nombre: item.nombre,
+            ht: hrs.ht,
+            hp: hrs.hp,
+            hl: hrs.hl,
+          });
+        }
+
+        const pcId = nextPlanCourseId++;
+        planCourseIdByCode.set(item.codigo, { pcId, cursoId: reg.id });
+        planCourses.push({
+          id: pcId,
+          planId: meta.planId,
+          escId: meta.escId,
+          cursoId: reg.id,
+          codigo: item.codigo,
+          nombreAsignatura: item.nombre,
+          ciclo: item.ciclo,
+          serie: item.serie,
+          paridad: item.paridad,
+          creditos: item.creditos,
+          tipo: item.tipo,
+          areaCurricular: item.areaCurricular,
+          esNoExonerable: item.esNoExonerable,
+          creditosRequisito: item.creditosRequisito,
+        });
+      }
+
+      for (const item of detailed.items) {
+        const target = planCourseIdByCode.get(item.codigo);
+        if (!target) continue;
+        for (const reqCode of item.prereqCodigos) {
+          const reqEntry = courseRegistry.get(reqCode);
+          if (reqEntry) {
+            planPrereqLinks.push({
+              planCursoId: target.pcId,
+              cursoRequisitoId: reqEntry.id,
+              notaMinima: 11.0,
+            });
+          }
+        }
+      }
+      continue;
+    }
 
     for (const row of plan.rows) {
       const parts = row.rawItems.split(/<br>/i);
@@ -396,6 +569,9 @@ function generate() {
           paridad: placement.paridad,
           creditos,
           tipo: placement.tipo,
+          areaCurricular: inferAreaCurricular(placement.serie, normCode),
+          esNoExonerable: 0,
+          creditosRequisito: 0,
         });
       }
     }
@@ -594,14 +770,35 @@ function generate() {
   parts.push(`-- 6. Malla Curricular por Plan y Series (${planCourses.length} asignaturas en 39 planes)`);
   parts.push(
     formatInsertChunks(
-      'INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, ciclo, serie, paridad_semestre, creditos, tipo) VALUES',
+      'INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, ciclo, serie, paridad_semestre, creditos, tipo, area_curricular, es_no_exonerable, creditos_requisito) VALUES',
       planCourses.map(
         (pc) =>
-          `  (${pc.id}, ${pc.planId}, ${pc.cursoId}, ${sqlStr(pc.nombreAsignatura)}, ${pc.ciclo}, ${pc.serie}, ${sqlStr(pc.paridad)}, ${pc.creditos}, ${sqlStr(pc.tipo)})`,
+          `  (${pc.id}, ${pc.planId}, ${pc.cursoId}, ${sqlStr(pc.nombreAsignatura)}, ${pc.ciclo}, ${pc.serie}, ${sqlStr(pc.paridad)}, ${pc.creditos}, ${sqlStr(pc.tipo)}, ${sqlStr(pc.areaCurricular)}, ${pc.esNoExonerable}, ${pc.creditosRequisito})`,
       ),
     ),
   );
   parts.push('');
+
+  if (planDegreeUpdates.length > 0) {
+    parts.push(`-- 6b. Actualizacion de creditos de grado para planes oficiales detallados`);
+    for (const upd of planDegreeUpdates) {
+      parts.push(
+        `UPDATE planes_estudio SET creditos_grado = ${upd.creditosGrado}, creditos_ingles = 6, eventos_academicos_min = 5 WHERE id = ${upd.planId};`,
+      );
+    }
+    parts.push('');
+  }
+
+  if (planPrereqLinks.length > 0) {
+    parts.push(`-- 6c. Prerrequisitos Oficiales de Planes Detallados (${planPrereqLinks.length} vinculos)`);
+    parts.push(
+      formatInsertChunks(
+        'INSERT OR IGNORE INTO prerrequisitos (plan_curso_id, curso_requisito_id, nota_minima) VALUES',
+        planPrereqLinks.map((pr) => `  (${pr.planCursoId}, ${pr.cursoRequisitoId}, ${pr.notaMinima})`),
+      ),
+    );
+    parts.push('');
+  }
 
   parts.push(`-- 7. Secciones Ofertadas 2025-I por Escuela y Serie (${sections.length} secciones, id >= 201)`);
   parts.push(
@@ -636,6 +833,7 @@ function generate() {
       registrosLeidosMarkdown: totalParsedItems,
       placeholdersElectivosOmitidos: skippedPlaceholders,
       asignaturasConcretasInsertadas: planCourses.length,
+      prerrequisitosDetalladosInsertados: planPrereqLinks.length,
       cursosNuevosUnicos: newCourses.length,
       seccionesGeneradas: sections.length,
       horariosGenerados: horarios.length,

@@ -2,7 +2,11 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "matricula-unsch",
   "main": "src/worker.ts",
-  "compatibility_date": "2025-02-01",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
   "assets": {
     "directory": "../web/dist",
     "not_found_handling": "single-page-application",
@@ -18,6 +22,39 @@
     }
   ],
   "vars": {
-    "IZIPAY_MODE": "SIMULATOR"
+    "IZIPAY_MODE": "SIMULATOR",
+    "IZIPAY_MERCHANT_CODE": "4001834"
+  },
+  "env": {
+    "staging": {
+      "name": "matricula-unsch-staging",
+      "vars": {
+        "IZIPAY_MODE": "IZIPAY_SANDBOX",
+        "IZIPAY_MERCHANT_CODE": "4001834"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "matricula-unsch-db-staging",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "../../database/migrations"
+        }
+      ]
+    },
+    "production": {
+      "name": "matricula-unsch-prod",
+      "vars": {
+        "IZIPAY_MODE": "IZIPAY_SANDBOX",
+        "IZIPAY_MERCHANT_CODE": "4001834"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "matricula-unsch-db",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "../../database/migrations"
+        }
+      ]
+    }
   }
 }

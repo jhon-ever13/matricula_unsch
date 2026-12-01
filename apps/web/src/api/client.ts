@@ -137,6 +137,57 @@ export const apiClient = {
   getMyReceipt: () =>
     requestJson<{ ok: true; receipt: EnrollmentReceipt }>('/api/enrollments/my-receipt'),
 
+  getMyTurn: () =>
+    requestJson<{
+      ok: true;
+      turn: {
+        periodoCodigo: string;
+        zonaHoraria: string;
+        grupo: string;
+        inicioLima: string;
+        cierreLima: string;
+        estadoTurno: 'PREVIO' | 'ABIERTO' | 'CERRADO';
+        puedeConfirmar: boolean;
+      };
+    }>('/api/academic/my-turn'),
+
+  getEnrollmentStatus: () =>
+    requestJson<{
+      ok: true;
+      status: {
+        periodoCodigo: string;
+        estado: 'CONFIRMADA' | 'SIN_MATRICULA';
+        codigoVerificacion: string | null;
+        constanciaDisponible: boolean;
+      };
+    }>('/api/enrollments/status'),
+
+  getEnrollmentDraft: () =>
+    requestJson<{
+      ok: true;
+      draft: {
+        exists: boolean;
+        seccionIds: number[];
+        validSeccionIds: number[];
+        unavailableSeccionIds: number[];
+        version: number;
+      };
+    }>('/api/enrollments/draft'),
+
+  saveEnrollmentDraft: (seccionIds: number[], expectedVersion?: number) =>
+    requestJson<{ ok: true; draft: { seccionIds: number[]; version: number; updatedAt: string } }>(
+      '/api/enrollments/draft',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ seccionIds, expectedVersion }),
+      },
+    ),
+
+  getAlternativeSections: (cursoId: number, selectedSeccionIds: number[]) =>
+    requestJson<{ ok: true; data: { cursoId: number; alternatives: OfferingSection[] } }>(
+      `/api/offerings/alternatives?cursoId=${cursoId}&selectedSeccionIds=${selectedSeccionIds.join(',')}`,
+    ),
+
   getAdminOverview: (filters?: {
     facultadId?: number | null;
     escuelaId?: number | null;

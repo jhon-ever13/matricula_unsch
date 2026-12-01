@@ -4,12 +4,15 @@ import { UnschShield } from '../components/InstitutionalLayout.tsx';
 import type { AdminOverview, PaymentStatus } from '../shared.ts';
 import { getAllowedSeriesForMax } from '../shared.ts';
 
+type AdminTab = 'secciones' | 'plan' | 'pagos' | 'auditoria';
+
 export function AdminDashboardPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showFacultiesGrid, setShowFacultiesGrid] = useState(false);
+  const [activeTab, setActiveTab] = useState<AdminTab>('secciones');
 
   const [facultadId, setFacultadId] = useState<number>(1);
   const [escuelaId, setEscuelaId] = useState<number>(1);
@@ -181,7 +184,9 @@ export function AdminDashboardPage() {
 
   if (loading && !overview) {
     return (
-      <div className="max-w-7xl mx-auto px-margin py-space-xl">Cargando Panel OTI...</div>
+      <div className="max-w-7xl mx-auto px-margin py-space-xl text-sm text-text-muted">
+        Cargando Panel OTI...
+      </div>
     );
   }
 
@@ -198,20 +203,42 @@ export function AdminDashboardPage() {
     (acc, f) => acc + f.escuelas.reduce((a2, e) => a2 + (e.planes?.length ?? 1), 0),
     0,
   );
+  const occPct =
+    overview.kpis.vacantesTotales > 0
+      ? Math.round((overview.kpis.vacantesOcupadas / overview.kpis.vacantesTotales) * 100)
+      : 0;
+
+  const payBadge = (estado: PaymentStatus) => {
+    if (estado === 'APROBADO') return 'bg-unsch-success-bg text-state-success';
+    if (estado === 'RECHAZADO') return 'bg-unsch-alert-bg text-state-danger';
+    return 'bg-unsch-amber-bg text-state-warning';
+  };
+
+  const tabs: Array<{ id: AdminTab; label: string; icon: string; count: number }> = [
+    { id: 'secciones', label: 'Secciones y Vacantes', icon: 'event_seat', count: overview.secciones.length },
+    { id: 'plan', label: 'Plan de Estudios', icon: 'menu_book', count: overview.cursos.length },
+    { id: 'pagos', label: 'Control de Pagos', icon: 'payments', count: overview.pagos.length },
+    { id: 'auditoria', label: 'Auditoría', icon: 'history', count: overview.auditoria.length },
+  ];
 
   return (
-    <div className="max-w-7xl mx-auto px-margin-mobile lg:px-margin py-space-lg flex flex-col gap-space-lg">
-      <div className="bg-granate-deep text-on-primary rounded-xl p-space-lg shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-margin-mobile lg:px-margin py-6 flex flex-col gap-5">
+      {/* Header OTI */}
+      <div className="bg-gradient-to-r from-granate-deep via-primary-container to-primary text-on-primary rounded-2xl p-5 lg:p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-full bg-white/10 p-1.5 flex items-center justify-center border border-white/20 flex-shrink-0">
-            <UnschShield className="w-full h-full object-contain" />
+          <div className="w-13 h-13 rounded-xl bg-white/10 p-1.5 flex items-center justify-center border border-white/20 flex-shrink-0">
+            <UnschShield className="w-10 h-10 object-contain" />
           </div>
           <div>
-            <span className="font-caption uppercase tracking-widest text-secondary-fixed font-bold">
-              Oficina de Tecnologías de la Información (OTI) • {overview.facultades.length}{' '}
-              Facultades / {totalEscuelas} Escuelas / {totalPlans} Planes
-            </span>
-            <h1 className="font-headline-md font-bold mt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold uppercase tracking-wider">
+                OTI UNSCH
+              </span>
+              <span className="text-xs text-white/80 font-medium">
+                {overview.facultades.length} Facultades • {totalEscuelas} Escuelas • {totalPlans} Planes
+              </span>
+            </div>
+            <h1 className="text-xl lg:text-2xl font-bold mt-1">
               Panel Administrador — {overview.periodo.nombre}
             </h1>
           </div>
@@ -220,53 +247,127 @@ export function AdminDashboardPage() {
           <button
             type="button"
             onClick={() => setShowFacultiesGrid((v) => !v)}
-            className="px-4 py-2 rounded-lg bg-secondary-container text-on-secondary-container text-xs font-bold"
+            className="px-3.5 py-2 rounded-lg bg-secondary-container hover:bg-gold-light text-on-secondary-container text-xs font-bold flex items-center gap-1.5 transition-colors"
           >
-            {showFacultiesGrid ? 'Ocultar Mapa 9 Facultades' : 'Ver Mapa 9 Facultades'}
+            <span className="material-symbols-outlined text-[16px]">account_tree</span>
+            <span>{showFacultiesGrid ? 'Ocultar Mapa' : 'Mapa 9 Facultades'}</span>
           </button>
           <button
             type="button"
             onClick={() => void loadData()}
-            className="px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-sm font-semibold"
+            className="px-3.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1.5 transition-colors"
           >
-            Refrescar Indicadores
+            <span className="material-symbols-outlined text-[16px]">refresh</span>
+            <span>Refrescar</span>
           </button>
         </div>
       </div>
 
       {message && (
-        <div className="p-3 rounded-lg bg-unsch-success-bg border border-unsch-success text-state-success text-sm font-semibold">
-          {message}
+        <div className="p-3 rounded-xl bg-unsch-success-bg border border-unsch-success text-state-success text-sm font-semibold flex items-center gap-2">
+          <span className="material-symbols-outlined text-[18px]">check_circle</span>
+          <span>{message}</span>
         </div>
       )}
       {errorMsg && (
-        <div className="p-3 rounded-lg bg-unsch-alert-bg border border-unsch-alert text-state-danger text-sm font-semibold">
-          {errorMsg}
+        <div className="p-3 rounded-xl bg-unsch-alert-bg border border-unsch-alert text-state-danger text-sm font-semibold flex items-center gap-2">
+          <span className="material-symbols-outlined text-[18px]">error</span>
+          <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Mapa de 9 Facultades y 31 Escuelas */}
+      {/* KPIs Visuales */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-surface-container-lowest rounded-xl p-4 border border-surface-border border-t-4 border-t-primary shadow-sm flex items-start justify-between gap-2">
+          <div>
+            <span className="text-[11px] uppercase tracking-wider text-text-muted font-bold">
+              Matrículas
+            </span>
+            <p className="text-2xl font-extrabold text-primary tabular-nums mt-1">
+              {overview.kpis.totalMatriculados}{' '}
+              <span className="text-sm font-medium text-text-muted">/ {overview.kpis.totalEstudiantes}</span>
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+            <span className="material-symbols-outlined text-[22px]">how_to_reg</span>
+          </div>
+        </div>
+
+        <div className="bg-surface-container-lowest rounded-xl p-4 border border-surface-border border-t-4 border-t-secondary shadow-sm flex items-start justify-between gap-2">
+          <div className="flex-1">
+            <span className="text-[11px] uppercase tracking-wider text-text-muted font-bold">
+              Ocupación Global
+            </span>
+            <p className="text-2xl font-extrabold text-text-main tabular-nums mt-1">
+              {overview.kpis.vacantesOcupadas}{' '}
+              <span className="text-sm font-medium text-text-muted">/ {overview.kpis.vacantesTotales}</span>
+            </p>
+            <div className="w-full h-1.5 rounded-full bg-surface-container-high mt-2 overflow-hidden">
+              <div className="h-full bg-secondary rounded-full" style={{ width: `${Math.min(occPct, 100)}%` }} />
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-secondary-container/25 text-secondary flex items-center justify-center">
+            <span className="material-symbols-outlined text-[22px]">event_seat</span>
+          </div>
+        </div>
+
+        <div className="bg-surface-container-lowest rounded-xl p-4 border border-surface-border border-t-4 border-t-tertiary shadow-sm flex items-start justify-between gap-2">
+          <div>
+            <span className="text-[11px] uppercase tracking-wider text-text-muted font-bold">
+              {currentSchool?.codigo ?? 'Escuela'}
+            </span>
+            <p className="text-2xl font-extrabold text-text-main tabular-nums mt-1">
+              {overview.cursos.length}{' '}
+              <span className="text-xs font-semibold text-text-muted">cursos</span> ·{' '}
+              {overview.secciones.length}{' '}
+              <span className="text-xs font-semibold text-text-muted">sec.</span>
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-tertiary/10 text-tertiary flex items-center justify-center">
+            <span className="material-symbols-outlined text-[22px]">menu_book</span>
+          </div>
+        </div>
+
+        <div className="bg-surface-container-lowest rounded-xl p-4 border border-surface-border border-t-4 border-t-state-success shadow-sm flex items-start justify-between gap-2">
+          <div>
+            <span className="text-[11px] uppercase tracking-wider text-text-muted font-bold">
+              Pagos Aprobados
+            </span>
+            <p className="text-2xl font-extrabold text-state-success tabular-nums mt-1">
+              {overview.kpis.pagosAprobados}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-unsch-success-bg text-state-success flex items-center justify-center">
+            <span className="material-symbols-outlined text-[22px]">payments</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Mapa 9 Facultades desplegable */}
       {showFacultiesGrid && (
-        <div className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-sm">
-          <h2 className="font-title-md font-bold text-primary mb-3">
-            Estructura Académica Completa UNSCH (9 Facultades • {totalEscuelas} Escuelas)
-          </h2>
+        <div className="bg-surface-container-lowest rounded-xl p-5 border border-surface-border shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-bold text-primary">
+              Mapa Académico UNSCH (9 Facultades • {totalEscuelas} Escuelas)
+            </h2>
+            <span className="text-[11px] text-text-muted">Clic en una escuela para filtrarla</span>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {overview.facultades.map((fac) => (
               <div
                 key={fac.id}
-                className={`p-3 rounded-lg border ${
+                className={`p-3 rounded-xl border ${
                   fac.id === facultadId
                     ? 'border-primary-container bg-primary/5'
                     : 'border-surface-border bg-surface-container-low/50'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="px-2 py-0.5 rounded bg-primary text-on-primary text-[11px] font-bold">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="px-2 py-0.5 rounded bg-primary text-on-primary text-[10px] font-bold">
                     {fac.codigo}
                   </span>
-                  <span className="text-[11px] font-semibold text-text-muted">
-                    {fac.escuelas.length} escuela(s)
+                  <span className="text-[11px] text-text-muted font-semibold">
+                    {fac.escuelas.length} esc.
                   </span>
                 </div>
                 <p className="text-xs font-bold text-text-main mb-2">{fac.nombre}</p>
@@ -282,20 +383,15 @@ export function AdminDashboardPage() {
                         setSerieFilter(null);
                         setPlanCourseSearch('');
                         setShowFacultiesGrid(false);
-                        void loadData({
-                          facultadId: fac.id,
-                          escuelaId: esc.id,
-                          planId: null,
-                          serie: null,
-                        });
+                        void loadData({ facultadId: fac.id, escuelaId: esc.id, planId: null, serie: null });
                       }}
-                      className="text-left text-[11px] px-2 py-1 rounded bg-white border border-surface-border hover:border-primary flex items-center justify-between gap-2"
+                      className="text-left text-[11px] px-2 py-1 rounded-lg bg-white border border-surface-border hover:border-primary flex items-center justify-between gap-2 transition-colors"
                     >
                       <span className="truncate font-medium">
                         {esc.nombre.replace('Escuela Profesional de ', '')}
                       </span>
                       <span className="font-bold text-primary whitespace-nowrap tabular-nums">
-                        {esc.totalCursos} asig. • 100–{esc.serieMaxima}
+                        {esc.totalCursos} • 100–{esc.serieMaxima}
                       </span>
                     </button>
                   ))}
@@ -306,71 +402,53 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Barra Jerarquica en Cascada: Facultad -> Escuela -> Series */}
-      <div className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-sm flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-title-md font-bold text-text-main">
-            Explorador Jerárquico UNSCH (Facultad → Escuela → Series)
-          </h2>
-          {currentSchool && (
-            <span className="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-bold">
-              {currentSchool.codigo} • Plan {currentPlanInfo?.planCodigo ?? currentSchool.planCodigo} •{' '}
-              {currentSchool.duracionAnios} años (Series 100–{currentSchool.serieMaxima})
-            </span>
-          )}
-        </div>
-
-        <div
-          className={`grid grid-cols-1 ${
-            schoolPlans.length > 1 ? 'md:grid-cols-3' : 'md:grid-cols-2'
-          } gap-3`}
-        >
+      {/* Barra de Contexto Académico */}
+      <div className="bg-surface-container-lowest rounded-xl p-4 border border-surface-border border-l-4 border-l-primary shadow-sm flex flex-col gap-3">
+        <div className={`grid grid-cols-1 ${schoolPlans.length > 1 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3`}>
           <div>
-            <label className="text-xs font-semibold text-text-muted block mb-1">
-              1. Facultad ({overview.facultades.length})
+            <label className="text-[11px] uppercase tracking-wider font-bold text-text-muted block mb-1">
+              Facultad
             </label>
             <select
               data-testid="admin-faculty-select"
               value={facultadId}
               onChange={(e) => handleFacultyChange(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm font-medium"
+              className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold"
             >
               {overview.facultades.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.codigo} — {f.nombre} ({f.escuelas.length} esc.)
+                  {f.codigo} — {f.nombre}
                 </option>
               ))}
             </select>
           </div>
-
           <div>
-            <label className="text-xs font-semibold text-text-muted block mb-1">
-              2. Escuela Profesional ({currentFaculty?.escuelas.length ?? 0})
+            <label className="text-[11px] uppercase tracking-wider font-bold text-text-muted block mb-1">
+              Escuela Profesional
             </label>
             <select
               data-testid="admin-school-select"
               value={escuelaId}
               onChange={(e) => handleSchoolChange(Number(e.target.value))}
-              className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm font-medium"
+              className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold"
             >
-              {(currentFaculty?.escuelas ?? []).map((esc) => (
-                <option key={esc.id} value={esc.id}>
-                  {esc.codigo} — {esc.nombre} (Series 100–{esc.serieMaxima})
+              {(currentFaculty?.escuelas ?? []).map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.codigo} — {e.nombre} (100–{e.serieMaxima})
                 </option>
               ))}
             </select>
           </div>
-
           {schoolPlans.length > 1 && (
             <div>
-              <label className="text-xs font-semibold text-text-muted block mb-1">
-                2b. Especialidad / Plan ({schoolPlans.length})
+              <label className="text-[11px] uppercase tracking-wider font-bold text-text-muted block mb-1">
+                Especialidad / Plan
               </label>
               <select
                 data-testid="admin-plan-select"
                 value={planId ?? currentSchool?.planActivoId ?? ''}
                 onChange={(e) => handlePlanChange(Number(e.target.value))}
-                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm font-medium"
+                className="w-full h-9 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold"
               >
                 {schoolPlans.map((p) => (
                   <option key={p.planId} value={p.planId}>
@@ -382,329 +460,426 @@ export function AdminDashboardPage() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-xs font-semibold text-text-muted mr-1">3. Filtrar por Serie:</span>
-          <button
-            type="button"
-            onClick={() => handleSerieChange(null)}
-            className={`px-3 py-1 rounded-full text-xs font-bold transition-colors ${
-              serieFilter === null
-                ? 'bg-primary-container text-on-primary'
-                : 'bg-surface-container-low text-text-muted hover:bg-surface-container-high'
-            }`}
-          >
-            Todas (100–{currentSchool?.serieMaxima ?? 500})
-          </button>
-          {allowedSeries.map((s) => (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-border/60">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-text-muted uppercase tracking-wider mr-1">
+              Serie:
+            </span>
             <button
-              key={s}
               type="button"
-              data-testid={`admin-series-pill-${s}`}
-              onClick={() => handleSerieChange(s)}
-              className={`px-3 py-1 rounded-full text-xs font-bold tabular-nums transition-colors ${
-                serieFilter === s
-                  ? 'bg-primary-container text-on-primary'
+              onClick={() => handleSerieChange(null)}
+              className={`px-2.5 py-1 rounded-full text-xs font-bold transition-colors ${
+                serieFilter === null
+                  ? 'bg-primary-container text-on-primary shadow-sm'
                   : 'bg-surface-container-low text-text-muted hover:bg-surface-container-high'
               }`}
             >
-              Serie {s}
+              Todas
             </button>
-          ))}
-        </div>
-      </div>
-
-      {/* KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-space-md">
-        <div className="bg-surface-container-lowest p-space-md rounded-xl border border-surface-border shadow-sm">
-          <span className="text-xs text-text-muted font-semibold">Matrículas Confirmadas</span>
-          <p className="font-headline-sm font-bold text-primary tabular-nums mt-1">
-            {overview.kpis.totalMatriculados} / {overview.kpis.totalEstudiantes}
-          </p>
-        </div>
-        <div className="bg-surface-container-lowest p-space-md rounded-xl border border-surface-border shadow-sm">
-          <span className="text-xs text-text-muted font-semibold">Ocupación Global</span>
-          <p className="font-headline-sm font-bold text-text-main tabular-nums mt-1">
-            {overview.kpis.vacantesOcupadas} / {overview.kpis.vacantesTotales}
-          </p>
-        </div>
-        <div className="bg-surface-container-lowest p-space-md rounded-xl border border-surface-border shadow-sm">
-          <span className="text-xs text-text-muted font-semibold">
-            Cursos / Secciones ({currentSchool?.codigo ?? 'Plan'})
-          </span>
-          <p className="font-headline-sm font-bold text-text-main tabular-nums mt-1">
-            {overview.cursos.length} / {overview.secciones.length}
-          </p>
-        </div>
-        <div className="bg-surface-container-lowest p-space-md rounded-xl border border-surface-border shadow-sm">
-          <span className="text-xs text-text-muted font-semibold">Pagos Aprobados</span>
-          <p className="font-headline-sm font-bold text-state-success tabular-nums mt-1">
-            {overview.kpis.pagosAprobados}
-          </p>
-        </div>
-      </div>
-
-      {/* Formulario de apertura de seccion */}
-      <form
-        onSubmit={handleCreateSection}
-        className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-sm flex flex-col gap-3"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-title-md font-bold text-text-main">Abrir Nueva Sección</h2>
-          <span className="text-xs font-bold text-primary">
-            {currentSchool?.codigo} ({overview.cursos.length} asignaturas oficiales cargadas)
-          </span>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          <select
-            value={secCursoId}
-            onChange={(e) => setSecCursoId(Number(e.target.value))}
-            className="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm md:col-span-2"
-          >
-            {overview.cursos.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.codigo} (S-{c.serie}) — {c.nombre}
-              </option>
+            {allowedSeries.map((s) => (
+              <button
+                key={s}
+                type="button"
+                data-testid={`admin-series-pill-${s}`}
+                onClick={() => handleSerieChange(s)}
+                className={`px-2.5 py-1 rounded-full text-xs font-bold tabular-nums transition-colors ${
+                  serieFilter === s
+                    ? 'bg-primary-container text-on-primary shadow-sm'
+                    : 'bg-surface-container-low text-text-muted hover:bg-surface-container-high'
+                }`}
+              >
+                {s}
+              </button>
             ))}
-          </select>
-          <input
-            required
-            value={secCode}
-            onChange={(e) => setSecCode(e.target.value)}
-            placeholder="Sección (ej. C)"
-            className="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
-          />
-          <input
-            type="number"
-            min={1}
-            max={200}
-            value={secCap}
-            onChange={(e) => setSecCap(Number(e.target.value))}
-            placeholder="Capacidad"
-            className="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
-          />
-          <input
-            required
-            value={secDocente}
-            onChange={(e) => setSecDocente(e.target.value)}
-            placeholder="Docente"
-            className="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm md:col-span-2"
-          />
-          <input
-            required
-            value={secAula}
-            onChange={(e) => setSecAula(e.target.value)}
-            placeholder="Aula"
-            className="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
-          />
-          <select
-            value={secDia}
-            onChange={(e) => setSecDia(e.target.value)}
-            className="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
-          >
-            {['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'].map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-          <div className="flex gap-2">
-            <input
-              value={secInicio}
-              onChange={(e) => setSecInicio(e.target.value)}
-              className="w-1/2 h-10 px-2 rounded-lg bg-surface-container-low border border-surface-border text-sm"
-            />
-            <input
-              value={secFin}
-              onChange={(e) => setSecFin(e.target.value)}
-              className="w-1/2 h-10 px-2 rounded-lg bg-surface-container-low border border-surface-border text-sm"
-            />
           </div>
-          <select
-            value={secTipo}
-            onChange={(e) => setSecTipo(e.target.value)}
-            className="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
-          >
-            {['TEORIA', 'PRACTICA', 'LABORATORIO', 'TALLER'].map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button
-          type="submit"
-          disabled={overview.cursos.length === 0}
-          className="h-10 rounded-lg bg-primary-container disabled:opacity-50 text-on-primary text-sm font-bold"
-        >
-          Publicar Sección en Oferta
-        </button>
-      </form>
-
-      {/* Plan de estudios oficial por series */}
-      <div className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-          <div>
-            <h2 className="font-title-md font-bold text-text-main">
-              Plan de Estudios Oficial por Series ({overview.cursos.length} asignaturas)
-            </h2>
-            <p className="text-xs text-text-muted">
-              {currentPlanInfo?.programaNombre ?? currentSchool?.nombre} • Plan{' '}
-              {currentPlanInfo?.planCodigo ?? currentSchool?.planCodigo}
-            </p>
-          </div>
-          <div className="relative w-full sm:w-72 flex items-center">
-            <span className="material-symbols-outlined absolute left-3 text-text-muted text-[18px]">
-              search
+          {currentSchool && (
+            <span className="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
+              Plan {currentPlanInfo?.planCodigo ?? currentSchool.planCodigo} • {currentSchool.duracionAnios} años
             </span>
-            <input
-              type="text"
-              value={planCourseSearch}
-              onChange={(e) => setPlanCourseSearch(e.target.value)}
-              placeholder="Filtrar sigla o curso del plan..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs"
-            />
-          </div>
+          )}
         </div>
-        <div className="max-h-80 overflow-y-auto border border-surface-border rounded-lg">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="sticky top-0 bg-surface-container-low border-b border-surface-border z-10">
-              <tr>
-                <th className="py-2 px-3">Código</th>
-                <th className="py-2 px-3">Asignatura</th>
-                <th className="py-2 px-3">Serie • Paridad (Ciclo)</th>
-                <th className="py-2 px-3 text-center">Créd.</th>
-                <th className="py-2 px-3">Tipo</th>
-                <th className="py-2 px-3 text-right">Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visiblePlanCourses.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-4 px-3 text-center text-text-muted">
-                    No hay asignaturas que coincidan con el filtro.
-                  </td>
+      </div>
+
+      {/* Navegación por Pestañas OTI */}
+      <div className="flex items-center gap-1.5 bg-surface-container-low p-1.5 rounded-xl border border-surface-border overflow-x-auto">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setActiveTab(t.id)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+              activeTab === t.id
+                ? 'bg-primary-container text-on-primary shadow-sm'
+                : 'text-on-surface-variant hover:bg-white hover:text-primary'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[17px]">{t.icon}</span>
+            <span>{t.label}</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${
+                activeTab === t.id ? 'bg-white/20 text-white' : 'bg-surface-container-high text-text-muted'
+              }`}
+            >
+              {t.count}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: SECCIONES Y VACANTES */}
+      {activeTab === 'secciones' && (
+        <div className="flex flex-col gap-5">
+          <div className="bg-surface-container-lowest rounded-xl p-5 border border-surface-border shadow-sm overflow-x-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="text-base font-bold text-text-main">
+                  Secciones Ofertadas — {currentSchool?.nombre}
+                </h2>
+                <span className="text-xs text-text-muted">
+                  {overview.secciones.length} sección(es) activas en el filtro actual
+                </span>
+              </div>
+            </div>
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-surface-container-low border-b border-surface-border text-xs uppercase tracking-wider text-text-muted">
+                  <th className="py-2.5 px-3">Asignatura</th>
+                  <th className="py-2.5 px-3">Serie</th>
+                  <th className="py-2.5 px-3 text-center">Sec.</th>
+                  <th className="py-2.5 px-3">Docente</th>
+                  <th className="py-2.5 px-3">Ocupación</th>
+                  <th className="py-2.5 px-3 text-right">Acciones</th>
                 </tr>
-              ) : (
-                visiblePlanCourses.map((c) => (
-                  <tr
-                    key={`${c.planId}-${c.id}`}
-                    className="border-b border-surface-border/60 hover:bg-surface-container-low/40"
-                  >
-                    <td className="py-2 px-3 font-bold text-primary tabular-nums">{c.codigo}</td>
-                    <td className="py-2 px-3 font-medium">{c.nombre}</td>
-                    <td className="py-2 px-3 tabular-nums">
-                      Serie {c.serie} • {c.paridadSemestre} (C{c.ciclo})
-                    </td>
-                    <td className="py-2 px-3 text-center font-bold tabular-nums">{c.creditos}</td>
-                    <td className="py-2 px-3">
-                      <span className="px-2 py-0.5 rounded bg-surface-container-low font-semibold">
-                        {c.tipo}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setSecCursoId(c.id)}
-                        className="px-2.5 py-1 rounded bg-surface-container-high hover:bg-primary hover:text-on-primary font-bold transition-colors"
-                      >
-                        Usar en Sección
-                      </button>
+              </thead>
+              <tbody>
+                {overview.secciones.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-xs text-text-muted">
+                      No hay secciones abiertas para este filtro. Usa el formulario inferior para abrir una nueva sección.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                ) : (
+                  overview.secciones.map((s) => {
+                    const ratio =
+                      s.capacidadMaxima > 0 ? Math.round((s.vacantesOcupadas / s.capacidadMaxima) * 100) : 0;
+                    const isFull = s.vacantesOcupadas >= s.capacidadMaxima;
+                    const barColor = isFull
+                      ? 'bg-state-danger'
+                      : ratio >= 80
+                        ? 'bg-state-warning'
+                        : 'bg-state-success';
+                    return (
+                      <tr
+                        key={s.id}
+                        className="border-b border-surface-border/60 hover:bg-surface-container-low/40 transition-colors"
+                      >
+                        <td className="py-2.5 px-3">
+                          <div className="font-bold text-primary tabular-nums">{s.cursoCodigo}</div>
+                          <div className="text-xs text-text-main">{s.cursoNombre}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded-full bg-surface-container-low text-[11px] font-bold tabular-nums">
+                            S-{s.serie} • {s.paridadSemestre}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className="inline-flex w-7 h-7 items-center justify-center rounded-lg bg-primary/10 text-primary font-bold text-xs">
+                            {s.codigoSeccion}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-xs text-text-muted">{s.docente}</td>
+                        <td className="py-2.5 px-3 min-w-[140px]">
+                          <div className="flex items-center justify-between text-xs font-bold tabular-nums mb-1">
+                            <span className={isFull ? 'text-state-danger' : 'text-text-main'}>
+                              {s.vacantesOcupadas} / {s.capacidadMaxima}
+                            </span>
+                            <span className={`text-[10px] ${isFull ? 'text-state-danger' : 'text-text-muted'}`}>
+                              {isFull ? 'AGOTADA' : `${ratio}%`}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+                            <div
+                              className={`h-full ${barColor} rounded-full`}
+                              style={{ width: `${Math.min(ratio, 100)}%` }}
+                            />
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            data-testid={`add-vacancies-${s.cursoCodigo}-${s.codigoSeccion}`}
+                            onClick={() => void handleCapacityUpdate(s.id, s.capacidadMaxima + 5)}
+                            className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-xs font-bold transition-colors"
+                          >
+                            +5 Vacantes
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
 
-      {/* Control de vacantes */}
-      <div className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-sm overflow-x-auto">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-title-md font-bold text-text-main">
-            Gestión de Secciones y Vacantes ({currentSchool?.nombre ?? 'Escuela'})
-          </h2>
-          <span className="text-xs font-semibold text-text-muted">
-            {overview.secciones.length} sección(es) mostrada(s)
-          </span>
+          <form
+            id="admin-create-section-form"
+            onSubmit={handleCreateSection}
+            className="bg-surface-container-lowest rounded-xl p-5 border border-surface-border border-t-2 border-t-primary/40 shadow-sm flex flex-col gap-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-text-main flex items-center gap-2">
+                <span className="material-symbols-outlined text-primary text-[20px]">add_circle</span>
+                Abrir Nueva Sección
+              </h2>
+              <span className="text-xs font-semibold text-text-muted">
+                {overview.cursos.length} asignaturas oficiales en {currentSchool?.codigo}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="md:col-span-2">
+                <label className="text-[11px] font-bold text-text-muted block mb-1">
+                  Asignatura del Plan
+                </label>
+                <select
+                  value={secCursoId}
+                  onChange={(e) => setSecCursoId(Number(e.target.value))}
+                  className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-medium"
+                >
+                  {overview.cursos.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.codigo} (S-{c.serie}) — {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-text-muted block mb-1">Sección</label>
+                <input
+                  required
+                  value={secCode}
+                  onChange={(e) => setSecCode(e.target.value)}
+                  placeholder="Ej. C"
+                  className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-text-muted block mb-1">Vacantes</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={secCap}
+                  onChange={(e) => setSecCap(Number(e.target.value))}
+                  className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="text-[11px] font-bold text-text-muted block mb-1">Docente</label>
+                <input
+                  required
+                  value={secDocente}
+                  onChange={(e) => setSecDocente(e.target.value)}
+                  placeholder="Docente"
+                  className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-text-muted block mb-1">Aula</label>
+                <input
+                  required
+                  value={secAula}
+                  onChange={(e) => setSecAula(e.target.value)}
+                  placeholder="Aula"
+                  className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-text-muted block mb-1">Día</label>
+                <select
+                  value={secDia}
+                  onChange={(e) => setSecDia(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+                >
+                  {['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'].map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-text-muted block mb-1">
+                  Horario (Inicio – Fin)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    value={secInicio}
+                    onChange={(e) => setSecInicio(e.target.value)}
+                    className="w-1/2 h-10 px-2 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+                  />
+                  <input
+                    value={secFin}
+                    onChange={(e) => setSecFin(e.target.value)}
+                    className="w-1/2 h-10 px-2 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-text-muted block mb-1">Tipo de Sesión</label>
+                <select
+                  value={secTipo}
+                  onChange={(e) => setSecTipo(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+                >
+                  {['TEORIA', 'PRACTICA', 'LABORATORIO', 'TALLER'].map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-2 flex items-end">
+                <button
+                  type="submit"
+                  disabled={overview.cursos.length === 0}
+                  className="w-full h-10 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-50 text-on-primary text-sm font-bold shadow-sm transition-colors"
+                >
+                  Publicar Sección en Oferta
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
-        <table className="w-full text-left border-collapse text-sm">
-          <thead>
-            <tr className="bg-surface-container-low border-b border-surface-border">
-              <th className="py-2 px-3">Curso</th>
-              <th className="py-2 px-3">Serie</th>
-              <th className="py-2 px-3">Sec.</th>
-              <th className="py-2 px-3">Docente</th>
-              <th className="py-2 px-3">Ocupadas / Máx.</th>
-              <th className="py-2 px-3 text-right">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {overview.secciones.map((sec) => (
-              <tr key={sec.id} className="border-b border-surface-border/60">
-                <td className="py-2 px-3 font-semibold text-primary tabular-nums">
-                  {sec.cursoCodigo} — {sec.cursoNombre}
-                </td>
-                <td className="py-2 px-3">
-                  <span className="px-2 py-0.5 rounded bg-surface-container-low text-xs font-bold tabular-nums">
-                    Serie {sec.serie} • {sec.paridadSemestre}
-                  </span>
-                </td>
-                <td className="py-2 px-3 font-bold tabular-nums">{sec.codigoSeccion}</td>
-                <td className="py-2 px-3 text-text-muted">{sec.docente}</td>
-                <td className="py-2 px-3 font-bold tabular-nums">
-                  {sec.vacantesOcupadas} / {sec.capacidadMaxima}
-                </td>
-                <td className="py-2 px-3 text-right">
-                  <button
-                    type="button"
-                    data-add-cap={sec.id}
-                    data-testid={`add-vacancies-${sec.cursoCodigo}-${sec.codigoSeccion}`}
-                    onClick={() => void handleCapacityUpdate(sec.id, sec.capacidadMaxima + 5)}
-                    className="px-3 py-1 rounded bg-surface-container-high hover:bg-primary hover:text-on-primary text-xs font-bold transition-colors"
-                  >
-                    +5 Vacantes
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      )}
 
-      {/* Pagos y Auditoria */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-space-md">
-        <div className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-sm overflow-x-auto">
-          <h2 className="font-title-md font-bold text-text-main mb-3">Control de Pagos</h2>
+      {/* TAB 2: PLAN DE ESTUDIOS */}
+      {activeTab === 'plan' && (
+        <div className="bg-surface-container-lowest rounded-xl p-5 border border-surface-border shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-base font-bold text-text-main">
+                Plan de Estudios Oficial ({overview.cursos.length} asignaturas)
+              </h2>
+              <p className="text-xs text-text-muted">
+                {currentPlanInfo?.programaNombre ?? currentSchool?.nombre} • Plan{' '}
+                {currentPlanInfo?.planCodigo ?? currentSchool?.planCodigo}
+              </p>
+            </div>
+            <div className="relative w-full sm:w-72 flex items-center">
+              <span className="material-symbols-outlined absolute left-3 text-text-muted text-[18px]">
+                search
+              </span>
+              <input
+                type="text"
+                value={planCourseSearch}
+                onChange={(e) => setPlanCourseSearch(e.target.value)}
+                placeholder="Buscar código o asignatura..."
+                className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs"
+              />
+            </div>
+          </div>
+          <div className="max-h-[460px] overflow-y-auto border border-surface-border rounded-xl">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="sticky top-0 bg-surface-container-low border-b border-surface-border z-10 text-text-muted uppercase tracking-wider">
+                <tr>
+                  <th className="py-2.5 px-3">Código</th>
+                  <th className="py-2.5 px-3">Asignatura</th>
+                  <th className="py-2.5 px-3">Serie / Ciclo</th>
+                  <th className="py-2.5 px-3 text-center">Créd.</th>
+                  <th className="py-2.5 px-3">Tipo</th>
+                  <th className="py-2.5 px-3 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visiblePlanCourses.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 px-3 text-center text-text-muted">
+                      No hay asignaturas que coincidan con el filtro.
+                    </td>
+                  </tr>
+                ) : (
+                  visiblePlanCourses.map((c) => (
+                    <tr key={c.id} className="border-b border-surface-border/60 hover:bg-surface-container-low/40">
+                      <td className="py-2.5 px-3 font-bold text-primary tabular-nums">{c.codigo}</td>
+                      <td className="py-2.5 px-3 font-medium text-text-main">{c.nombre}</td>
+                      <td className="py-2.5 px-3 tabular-nums">
+                        <span className="px-2 py-0.5 rounded-full bg-surface-container-low font-semibold">
+                          S-{c.serie} • C{c.ciclo}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-bold tabular-nums">{c.creditos}</td>
+                      <td className="py-2.5 px-3">
+                        <span className="px-2 py-0.5 rounded bg-surface-container-low font-semibold">
+                          {c.tipo}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSecCursoId(c.id);
+                            setActiveTab('secciones');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary font-bold transition-colors"
+                        >
+                          Abrir Sección
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: CONTROL DE PAGOS */}
+      {activeTab === 'pagos' && (
+        <div className="bg-surface-container-lowest rounded-xl p-5 border border-surface-border shadow-sm overflow-x-auto">
+          <h2 className="text-base font-bold text-text-main mb-4">Control de Pagos de Matrícula</h2>
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-surface-container-low border-b border-surface-border">
-                <th className="py-2 px-2">Estudiante</th>
-                <th className="py-2 px-2">Estado</th>
-                <th className="py-2 px-2 text-right">Cambiar</th>
+              <tr className="bg-surface-container-low border-b border-surface-border uppercase tracking-wider text-text-muted">
+                <th className="py-2.5 px-3">Estudiante</th>
+                <th className="py-2.5 px-3">Estado</th>
+                <th className="py-2.5 px-3 text-right">Acciones</th>
               </tr>
             </thead>
             <tbody>
               {overview.pagos.map((p) => (
-                <tr key={p.id} className="border-b border-surface-border/60">
-                  <td className="py-2 px-2">
-                    <span className="font-bold">{p.codigoEstudiante}</span> {p.nombreEstudiante}
+                <tr key={p.id} className="border-b border-surface-border/60 hover:bg-surface-container-low/40">
+                  <td className="py-2.5 px-3">
+                    <span className="font-bold text-primary tabular-nums">{p.codigoEstudiante}</span> —{' '}
+                    {p.nombreEstudiante}
                   </td>
-                  <td className="py-2 px-2 font-bold">{p.estado}</td>
-                  <td className="py-2 px-2 text-right space-x-1">
+                  <td className="py-2.5 px-3">
+                    <span className={`px-2.5 py-0.5 rounded-full font-bold ${payBadge(p.estado)}`}>
+                      {p.estado}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-right space-x-1.5">
                     <button
                       type="button"
                       onClick={() => void handlePaymentAdmin(p.id, 'APROBADO')}
-                      className="px-2 py-0.5 rounded bg-unsch-success-bg text-state-success font-bold"
+                      className="px-2.5 py-1 rounded-lg bg-unsch-success-bg hover:opacity-80 text-state-success font-bold"
                     >
                       Aprobar
                     </button>
                     <button
                       type="button"
                       onClick={() => void handlePaymentAdmin(p.id, 'PENDIENTE')}
-                      className="px-2 py-0.5 rounded bg-unsch-amber-bg text-state-warning font-bold"
+                      className="px-2.5 py-1 rounded-lg bg-unsch-amber-bg hover:opacity-80 text-state-warning font-bold"
                     >
                       Pendiente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handlePaymentAdmin(p.id, 'RECHAZADO')}
+                      className="px-2.5 py-1 rounded-lg bg-unsch-alert-bg hover:opacity-80 text-state-danger font-bold"
+                    >
+                      Rechazar
                     </button>
                   </td>
                 </tr>
@@ -712,25 +887,28 @@ export function AdminDashboardPage() {
             </tbody>
           </table>
         </div>
+      )}
 
-        <div className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-sm overflow-x-auto">
-          <h2 className="font-title-md font-bold text-text-main mb-3">
-            Bitácora de Auditoría Reciente
-          </h2>
-          <div className="max-h-72 overflow-y-auto divide-y divide-surface-border/60 text-xs">
+      {/* TAB 4: AUDITORÍA */}
+      {activeTab === 'auditoria' && (
+        <div className="bg-surface-container-lowest rounded-xl p-5 border border-surface-border shadow-sm">
+          <h2 className="text-base font-bold text-text-main mb-4">Bitácora de Auditoría Reciente</h2>
+          <div className="max-h-[460px] overflow-y-auto divide-y divide-surface-border/60 text-xs">
             {overview.auditoria.map((a) => (
-              <div key={a.id} className="py-2 flex items-start justify-between gap-2">
-                <div>
-                  <span className="font-bold text-text-main">{a.accion}</span>{' '}
-                  <span className="text-text-muted">
-                    ({a.entidad} {a.entidadId ?? ''})
-                  </span>
-                  <p className="text-[11px] text-text-muted">
-                    Usuario: {a.username ?? 'Sistema'} • {a.createdAt}
-                  </p>
+              <div key={a.id} className="py-2.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-text-main">{a.accion}</span>
+                    <span className="text-text-muted">
+                      {a.entidad} {a.entidadId ?? ''}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-text-muted mt-0.5">
+                    {a.username ?? 'Sistema'} • {a.createdAt}
+                  </div>
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded font-bold ${
+                  className={`px-2.5 py-0.5 rounded-full font-bold flex-shrink-0 ${
                     a.resultado === 'EXITO'
                       ? 'bg-unsch-success-bg text-state-success'
                       : 'bg-unsch-alert-bg text-state-danger'
@@ -742,7 +920,7 @@ export function AdminDashboardPage() {
             ))}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -2,11 +2,18 @@ import type { Env } from './db/d1-types.ts';
 import { errorResponse, jsonResponse, readJsonBody, WebRouter } from './lib/router.ts';
 import {
   createCourseAdmin,
+  createPeriodAdmin,
+  createPolicyAdmin,
   createSectionAdmin,
   getAdminOverview,
-  getAuditLogs,
+  getAuditLogsPaginated,
+  listPeriodsAdmin,
+  listPoliciesAdmin,
+  listWindowsAdmin,
   updatePaymentAdmin,
+  updatePeriodStatusAdmin,
   updateSectionCapacityAdmin,
+  upsertWindowAdmin,
 } from './modules/admin/admin.service.ts';
 import {
   getStudentPlanId,
@@ -21,13 +28,21 @@ import { verifyJwt } from './modules/auth/crypto.ts';
 import { SelectiveCacheService } from './modules/cache/cache.service.ts';
 import {
   getActivePeriod,
+  getCurrentOrLatestPeriod,
   getInstitutionalStructure,
   getOfferingsCatalog,
   getPortalPublicInfo,
 } from './modules/catalog/offerings.service.ts';
 import {
   confirmStudentEnrollment,
+  evaluateEnrollmentWindow,
+  getCompatibleAlternativeSections,
+  getEffectiveCreditPolicy,
+  getEnrollmentDraft,
   getEnrollmentReceiptByStudent,
+  getEnrollmentStatusByStudent,
+  getStudentTurnInfo,
+  saveEnrollmentDraft,
   validateStudentSelection,
 } from './modules/enrollment/enrollment.service.ts';
 import {
@@ -35,6 +50,7 @@ import {
   getPaymentForStudent,
   getPaymentOrderByIdOrNumber,
   processIzipayResult,
+  reconcilePaymentOrderAdmin,
   resolvePaymentAdapter,
 } from './modules/payments/payments.service.ts';
 import {
@@ -52,10 +68,27 @@ const DEFAULT_DEV_JWT_SECRET = 'unsch-dev-secret-change-in-prod-2025';
 export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
   const router = new WebRouter();
 
-  async function authenticate(request: Request, env: Env): Promise<JwtPayload | null> {
+  function extractTokenFromRequest(request: Request): string | null {
     const authHeader = request.headers.get('Authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-    const token = authHeader.slice(7).trim();
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const t = authHeader.slice(7).trim();
+      if (t) return t;
+    }
+    const cookieHeader = request.headers.get('Cookie');
+    if (cookieHeader) {
+      for (const part of cookieHeader.split(';')) {
+        const [k, ...rest] = part.trim().split('=');
+        if (k === 'unsch_session') {
+          const val = rest.join('=').trim();
+          if (val) return decodeURIComponent(val);
+        }
+      }
+    }
+    return null;
+  }
+
+  async function authenticate(request: Request, env: Env): Promise<JwtPayload | null> {
+    const token = extractTokenFromRequest(request);
     if (!token) return null;
     const secret = env.JWT_SECRET ?? DEFAULT_DEV_JWT_SECRET;
     const claims = await verifyJwt(token, secret);
@@ -65,16 +98,24 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
     return claims;
   }
 
+  function buildSessionCookie(request: Request, token: string, maxAgeSeconds: number): string {
+    const isHttps =
+      new URL(request.url).protocol === 'https:' ||
+      request.headers.get('X-Forwarded-Proto') === 'https';
+    const secureFlag = isHttps ? '; Secure' : '';
+    return `unsch_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secureFlag}`;
+  }
+
   function createAppForEnv(env: Env) {
     const appRouter = new WebRouter();
 
     appRouter.get('/api/health', async () => {
-      const period = await getActivePeriod(env.DB);
+      const period = await getCurrentOrLatestPeriod(env.DB);
       return jsonResponse({
         ok: true,
         service: 'matricula-unsch-api',
-        periodoActivo: period.codigo,
-        estado: period.estado,
+        periodoActivo: period?.codigo ?? null,
+        estado: period?.estado ?? 'SIN_PERIODO',
         timestamp: new Date().toISOString(),
       });
     });
@@ -87,7 +128,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
           { ok: true, data: cached.data },
           200,
           {
-            'Cache-Control': 'public, max-age=30',
+            'Cache-Control': 'public, max-age=30, s-maxage=30',
             'X-Cache-Status': 'HIT',
           },
         );
@@ -99,7 +140,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         { ok: true, data: portal },
         200,
         {
-          'Cache-Control': 'public, max-age=30',
+          'Cache-Control': 'public, max-age=30, s-maxage=30',
           'X-Cache-Status': 'MISS',
         },
       );
@@ -113,7 +154,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
           { ok: true, data: cached.data },
           200,
           {
-            'Cache-Control': 'public, max-age=30',
+            'Cache-Control': 'public, max-age=30, s-maxage=30',
             'X-Cache-Status': 'HIT',
           },
         );
@@ -125,7 +166,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         { ok: true, data: facultades },
         200,
         {
-          'Cache-Control': 'public, max-age=30',
+          'Cache-Control': 'public, max-age=30, s-maxage=30',
           'X-Cache-Status': 'MISS',
         },
       );
@@ -146,7 +187,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
           { ok: true, data: cached.data },
           200,
           {
-            'Cache-Control': 'public, max-age=30',
+            'Cache-Control': 'public, max-age=30, s-maxage=30',
             'X-Cache-Status': 'HIT',
           },
         );
@@ -160,7 +201,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         { ok: true, data: catalog },
         200,
         {
-          'Cache-Control': 'public, max-age=30',
+          'Cache-Control': 'public, max-age=30, s-maxage=30',
           'X-Cache-Status': 'MISS',
         },
       );
@@ -187,12 +228,18 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         return errorResponse(result.status, result.code, result.message);
       }
 
-      return jsonResponse({
-        ok: true,
-        token: result.token,
-        user: result.user,
-        profile: result.profile,
-      });
+      return jsonResponse(
+        {
+          ok: true,
+          token: result.token,
+          user: result.user,
+          profile: result.profile,
+        },
+        200,
+        {
+          'Set-Cookie': buildSessionCookie(request, result.token, 28800),
+        },
+      );
     });
 
     appRouter.get('/api/auth/me', async ({ request }) => {
@@ -213,8 +260,10 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         user.estudianteId !== null
           ? await getEnrollmentReceiptByStudent(env.DB, user.estudianteId)
           : null;
+      const turn =
+        user.estudianteId !== null ? await getStudentTurnInfo(env.DB, user.estudianteId) : null;
 
-      return jsonResponse({ ok: true, user, profile, payment, receipt });
+      return jsonResponse({ ok: true, user, profile, payment, receipt, turn });
     });
 
     appRouter.post('/api/auth/logout', async ({ request, clientIp }) => {
@@ -228,7 +277,49 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         expiresAt: claims.exp,
         clientIp,
       });
-      return jsonResponse({ ok: true, revoked: true });
+      return jsonResponse(
+        { ok: true, revoked: true },
+        200,
+        {
+          'Set-Cookie': buildSessionCookie(request, '', 0),
+        },
+      );
+    });
+
+    appRouter.get('/api/academic/my-turn', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims || claims.estudianteId === null) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión de estudiante requerida.');
+      }
+      const turn = await getStudentTurnInfo(env.DB, claims.estudianteId);
+      if (!turn) {
+        return errorResponse(404, 'ESTUDIANTE_NO_ENCONTRADO', 'Perfil no encontrado.');
+      }
+      return jsonResponse({ ok: true, turn });
+    });
+
+    appRouter.get('/api/offerings/alternatives', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims || claims.estudianteId === null) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión de estudiante requerida.');
+      }
+      const url = new URL(request.url);
+      const cursoId = Number(url.searchParams.get('cursoId'));
+      if (!Number.isInteger(cursoId) || cursoId <= 0) {
+        return errorResponse(400, 'CURSO_INVALIDO', 'Parámetro cursoId válido es requerido.');
+      }
+      const rawSelected = url.searchParams.get('selectedSeccionIds') ?? '';
+      const selectedSeccionIds = rawSelected
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n > 0);
+
+      const data = await getCompatibleAlternativeSections(env.DB, {
+        estudianteId: claims.estudianteId,
+        cursoId,
+        selectedSeccionIds,
+      });
+      return jsonResponse({ ok: true, data });
     });
 
     appRouter.get('/api/academic/eligible-courses', async ({ request }) => {
@@ -240,19 +331,76 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       if (!profile) {
         return errorResponse(404, 'ESTUDIANTE_NO_ENCONTRADO', 'Perfil no encontrado.');
       }
+
       const planId = await getStudentPlanId(env.DB, claims.estudianteId);
+      const windowEval = await evaluateEnrollmentWindow(env.DB, claims.estudianteId);
+      const policy = windowEval
+        ? await getEffectiveCreditPolicy(env.DB, {
+            periodoId: windowEval.periodId,
+            planId,
+            condicionAcademica: profile.condicionAcademica,
+            fallbackMax: profile.creditosMaximos,
+          })
+        : { maxCredits: profile.creditosMaximos, policyVersion: 1 };
+
+      // RF-03, RF-04, RF-16, RF-22: fuera de turno o periodo inactivo -> oferta vacia
+      if (!windowEval || !windowEval.puedeConfirmar) {
+        return jsonResponse({
+          ok: true,
+          data: {
+            periodo: windowEval
+              ? {
+                  id: windowEval.periodId,
+                  codigo: windowEval.periodoCodigo,
+                  nombre: windowEval.periodoNombre,
+                  estado: windowEval.periodoEstado,
+                }
+              : null,
+            condicionAcademica: profile.condicionAcademica,
+            creditosMinimos: profile.creditosMinimos,
+            creditosMaximos: policy.maxCredits,
+            politicaVersion: policy.policyVersion,
+            turnBlocked: true,
+            turnReason: windowEval?.reasonMessage ?? 'Ventana de matrícula cerrada.',
+            sections: [],
+            ineligibleSections: [],
+          },
+        });
+      }
+
+      const approvedSet = new Set(profile.aprobadosCursoIds);
       const catalog = await getOfferingsCatalog(env.DB, {
         planId,
-        approvedCourseIds: new Set(profile.aprobadosCursoIds),
+        approvedCourseIds: approvedSet,
       });
+
+      // RF-05: excluir ya aprobados y con prerrequisitos pendientes del listado elegible
+      const eligibleSections = catalog.sections.filter(
+        (s) => !approvedSet.has(s.cursoId) && s.cumplePrerrequisitos,
+      );
+      const ineligibleSections = catalog.sections
+        .filter((s) => approvedSet.has(s.cursoId) || !s.cumplePrerrequisitos)
+        .map((s) => ({
+          ...s,
+          motivoBloqueo: approvedSet.has(s.cursoId)
+            ? 'Curso ya aprobado en Kardex.'
+            : `Prerrequisito(s) pendiente(s): ${s.requisitos
+                .filter((r) => !approvedSet.has(r.cursoId))
+                .map((r) => r.codigo)
+                .join(', ')}`,
+        }));
+
       return jsonResponse({
         ok: true,
         data: {
           periodo: catalog.periodo,
           condicionAcademica: profile.condicionAcademica,
           creditosMinimos: profile.creditosMinimos,
-          creditosMaximos: profile.creditosMaximos,
-          sections: catalog.sections,
+          creditosMaximos: policy.maxCredits,
+          politicaVersion: policy.policyVersion,
+          turnBlocked: false,
+          sections: eligibleSections,
+          ineligibleSections,
         },
       });
     });
@@ -264,13 +412,33 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       }
 
       if (claims.estudianteId !== null) {
+        const windowEval = await evaluateEnrollmentWindow(env.DB, claims.estudianteId);
+        if (!windowEval || !windowEval.puedeConfirmar) {
+          return jsonResponse({
+            ok: true,
+            data: {
+              periodo: windowEval
+                ? {
+                    id: windowEval.periodId,
+                    codigo: windowEval.periodoCodigo,
+                    nombre: windowEval.periodoNombre,
+                    fase: 'Cerrada',
+                  }
+                : null,
+              turnBlocked: true,
+              turnReason: windowEval?.reasonMessage ?? 'Ventana de matrícula cerrada.',
+              courses: [],
+              sections: [],
+            },
+          });
+        }
         const profile = await getStudentProfileById(env.DB, claims.estudianteId);
         const planId = await getStudentPlanId(env.DB, claims.estudianteId);
         const catalog = await getOfferingsCatalog(env.DB, {
           planId,
           approvedCourseIds: new Set(profile?.aprobadosCursoIds ?? []),
         });
-        return jsonResponse({ ok: true, data: catalog });
+        return jsonResponse({ ok: true, data: { ...catalog, turnBlocked: false } });
       }
 
       const catalog = await getOfferingsCatalog(env.DB);
@@ -367,6 +535,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       return jsonResponse({
         ok: true,
         duplicate: result.duplicate,
+        indeterminate: result.indeterminate,
         order: result.order,
         payment: result.payment,
       });
@@ -410,7 +579,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       return jsonResponse({ ok: true, validation: result.validation });
     });
 
-    appRouter.post('/api/enrollments/confirm', async ({ request, clientIp }) => {
+    appRouter.post('/api/enrollments/confirm', async ({ request, clientIp, requestId }) => {
       const claims = await authenticate(request, env);
       if (!claims || claims.estudianteId === null) {
         return errorResponse(401, 'NO_AUTORIZADO', 'Sesión de estudiante requerida.');
@@ -428,6 +597,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         seccionIds: parsed.data.seccionIds,
         idempotencyKey: parsed.data.idempotencyKey,
         clientIp,
+        requestId,
       });
 
       if (!result.ok) {
@@ -458,6 +628,51 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         );
       }
       return jsonResponse({ ok: true, receipt });
+    });
+
+    appRouter.get('/api/enrollments/status', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims || claims.estudianteId === null) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión de estudiante requerida.');
+      }
+      const status = await getEnrollmentStatusByStudent(env.DB, claims.estudianteId);
+      return jsonResponse({ ok: true, status });
+    });
+
+    appRouter.get('/api/enrollments/draft', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims || claims.estudianteId === null) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión de estudiante requerida.');
+      }
+      const draft = await getEnrollmentDraft(env.DB, claims.estudianteId);
+      return jsonResponse({ ok: true, draft });
+    });
+
+    appRouter.put('/api/enrollments/draft', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims || claims.estudianteId === null) {
+        return errorResponse(401, 'NO_AUTORIZADO', 'Sesión de estudiante requerida.');
+      }
+      const raw = (await readJsonBody(request)) as Record<string, unknown> | null;
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.seccionIds)) {
+        return errorResponse(400, 'VALIDACION_BORRADOR', 'Se requiere el arreglo seccionIds.');
+      }
+      const seccionIds = raw.seccionIds
+        .map((n) => Number(n))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const expectedVersion =
+        raw.expectedVersion !== undefined ? Number(raw.expectedVersion) : undefined;
+      const res = await saveEnrollmentDraft(env.DB, {
+        estudianteId: claims.estudianteId,
+        seccionIds,
+        expectedVersion: Number.isInteger(expectedVersion) ? expectedVersion : undefined,
+      });
+      if (!res.ok) {
+        return errorResponse(res.status, res.code, res.message, {
+          currentVersion: res.currentVersion,
+        });
+      }
+      return jsonResponse({ ok: true, draft: res });
     });
 
     appRouter.get('/api/admin/overview', async ({ request }) => {
@@ -595,14 +810,191 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       return jsonResponse({ ok: true });
     });
 
+    appRouter.post('/api/admin/payments/orders/:id/reconcile', async ({ request, params, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
+      }
+      const result = await reconcilePaymentOrderAdmin(env.DB, {
+        usuarioId: claims.sub,
+        idOrNumber: params.id ?? '',
+        clientIp,
+      });
+      if (!result.ok) {
+        return errorResponse(result.status, result.code, result.message);
+      }
+      return jsonResponse({ ok: true, order: result.order, message: result.message });
+    });
+
+    appRouter.get('/api/admin/periods', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
+      }
+      const periods = await listPeriodsAdmin(env.DB);
+      return jsonResponse({ ok: true, periods });
+    });
+
+    appRouter.post('/api/admin/periods', async ({ request, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
+      }
+      const raw = (await readJsonBody(request)) as Record<string, unknown> | null;
+      if (!raw || typeof raw !== 'object') {
+        return errorResponse(400, 'VALIDACION_PERIODO', 'Cuerpo JSON inválido.');
+      }
+      const res = await createPeriodAdmin(env.DB, {
+        usuarioId: claims.sub,
+        codigo: String(raw.codigo ?? ''),
+        nombre: String(raw.nombre ?? ''),
+        fechaInicio: String(raw.fechaInicio ?? ''),
+        fechaFin: String(raw.fechaFin ?? ''),
+        fase: typeof raw.fase === 'string' ? raw.fase : undefined,
+        clientIp,
+      });
+      if (!res.ok) {
+        return errorResponse(res.status, res.code, res.message);
+      }
+      return jsonResponse({ ok: true, data: res }, 201);
+    });
+
+    appRouter.patch('/api/admin/periods/:id/status', async ({ request, params, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
+      }
+      const periodId = Number(params.id);
+      if (!Number.isInteger(periodId) || periodId <= 0) {
+        return errorResponse(400, 'ID_INVALIDO', 'ID de periodo inválido.');
+      }
+      const raw = (await readJsonBody(request)) as Record<string, unknown> | null;
+      const estado = String(raw?.estado ?? '').toUpperCase();
+      if (!['CONFIGURACION', 'ACTIVO', 'CERRADO'].includes(estado)) {
+        return errorResponse(400, 'ESTADO_INVALIDO', 'Estado permitido: CONFIGURACION, ACTIVO o CERRADO.');
+      }
+      const res = await updatePeriodStatusAdmin(env.DB, sharedCache, {
+        usuarioId: claims.sub,
+        periodId,
+        estado: estado as 'CONFIGURACION' | 'ACTIVO' | 'CERRADO',
+        clientIp,
+      });
+      if (!res.ok) {
+        return errorResponse(res.status, res.code, res.message);
+      }
+      return jsonResponse({ ok: true, data: res });
+    });
+
+    appRouter.get('/api/admin/windows', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
+      }
+      const url = new URL(request.url);
+      const pId = url.searchParams.get('periodoId');
+      const windows = await listWindowsAdmin(env.DB, pId ? Number(pId) : null);
+      return jsonResponse({ ok: true, windows });
+    });
+
+    appRouter.put('/api/admin/windows', async ({ request, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
+      }
+      const raw = (await readJsonBody(request)) as Record<string, unknown> | null;
+      const cond = String(raw?.condicionAcademica ?? '').toUpperCase();
+      if (!['REGULAR', 'TERCIO_SUPERIOR', 'OBSERVADO'].includes(cond)) {
+        return errorResponse(400, 'CONDICION_INVALIDA', 'Condición permitida: REGULAR, TERCIO_SUPERIOR u OBSERVADO.');
+      }
+      const cohorte = String(raw?.cohorte ?? 'REGULAR').toUpperCase();
+      if (!['REGULAR', 'INGRESANTE'].includes(cohorte)) {
+        return errorResponse(400, 'COHORTE_INVALIDA', 'Cohorte permitida: REGULAR o INGRESANTE.');
+      }
+      const res = await upsertWindowAdmin(env.DB, {
+        usuarioId: claims.sub,
+        periodoId: raw?.periodoId ? Number(raw.periodoId) : undefined,
+        condicionAcademica: cond as 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO',
+        cohorte: cohorte as 'REGULAR' | 'INGRESANTE',
+        inicioIso: String(raw?.inicioIso ?? ''),
+        cierreIso: String(raw?.cierreIso ?? ''),
+        habilitadaOti: Boolean(raw?.habilitadaOti ?? true),
+        clientIp,
+      });
+      if (!res.ok) {
+        return errorResponse(res.status, res.code, res.message);
+      }
+      return jsonResponse({ ok: true, window: res });
+    });
+
+    appRouter.get('/api/admin/policies', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
+      }
+      const url = new URL(request.url);
+      const pId = url.searchParams.get('periodoId');
+      const policies = await listPoliciesAdmin(env.DB, pId ? Number(pId) : null);
+      return jsonResponse({ ok: true, policies });
+    });
+
+    appRouter.post('/api/admin/policies', async ({ request, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
+      }
+      const raw = (await readJsonBody(request)) as Record<string, unknown> | null;
+      const cond = String(raw?.condicionAcademica ?? '').toUpperCase();
+      if (!['REGULAR', 'TERCIO_SUPERIOR', 'OBSERVADO'].includes(cond)) {
+        return errorResponse(400, 'CONDICION_INVALIDA', 'Condición permitida: REGULAR, TERCIO_SUPERIOR u OBSERVADO.');
+      }
+      const res = await createPolicyAdmin(env.DB, {
+        usuarioId: claims.sub,
+        periodoId: raw?.periodoId ? Number(raw.periodoId) : undefined,
+        planId: raw?.planId ? Number(raw.planId) : null,
+        condicionAcademica: cond as 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO',
+        maxCreditos: Number(raw?.maxCreditos),
+        clientIp,
+      });
+      if (!res.ok) {
+        return errorResponse(res.status, res.code, res.message);
+      }
+      return jsonResponse({ ok: true, policy: res }, 201);
+    });
+
     const handleAdminAudit = async ({ request }: { request: Request }) => {
       const claims = await authenticate(request, env);
       if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
       if (claims.rol !== 'ADMIN') {
         return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para personal Administrador OTI.');
       }
-      const logs = await getAuditLogs(env.DB, 50);
-      return jsonResponse({ ok: true, logs });
+      const url = new URL(request.url);
+      const rawCursor = url.searchParams.get('cursor');
+      let cursor: number | null = null;
+      if (rawCursor !== null && rawCursor !== '') {
+        const parsedCursor = Number(rawCursor);
+        if (!Number.isInteger(parsedCursor) || parsedCursor <= 0) {
+          return errorResponse(400, 'CURSOR_INVALIDO', 'El cursor de paginación debe ser un entero positivo.');
+        }
+        cursor = parsedCursor;
+      }
+      const rawLimit = url.searchParams.get('limit');
+      const limit = rawLimit ? Number(rawLimit) : 50;
+      const page = await getAuditLogsPaginated(env.DB, {
+        limit: Number.isInteger(limit) && limit > 0 ? limit : 50,
+        cursor,
+        accion: url.searchParams.get('accion'),
+        entidad: url.searchParams.get('entidad'),
+        resultado: url.searchParams.get('resultado'),
+      });
+      return jsonResponse({ ok: true, logs: page.logs, nextCursor: page.nextCursor });
     };
 
     appRouter.get('/api/admin/audit', handleAdminAudit);

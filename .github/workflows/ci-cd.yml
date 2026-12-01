@@ -18,6 +18,9 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Check module boundaries & Cloudflare Workers compatibility (RNF-09)
+        run: npm run check:boundaries
+
       - name: Reset and verify SQLite D1 schema + seed
         run: npm run db:reset
 

@@ -113,16 +113,16 @@ test('Integracion: autenticacion, RBAC (401/403) y bloqueo por prerrequisito y c
       token: studentToken,
       body: { seccionIds: [8], idempotencyKey: 'key-prereq-test-0001' },
     });
-    assert.equal(prereqFail.status, 400);
+    assert.equal(prereqFail.status, 422);
     assert.equal(prereqFail.json.code, 'PRERREQUISITO_PENDIENTE');
 
-    // Cruce horario: IS-402 A (id 4) Lunes 09:00-11:00 vs IS-404 A (id 6) Lunes 09:30-11:30
+    // Cruce horario (RF-06 / CA-02): IS-402 A (id 4) Lunes 09:00-11:00 vs IS-404 A (id 6) Lunes 09:30-11:30 -> 422 CRUCE_HORARIO
     const conflictFail = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token: studentToken,
       body: { seccionIds: [4, 6], idempotencyKey: 'key-conflict-test-0001' },
     });
-    assert.equal(conflictFail.status, 409);
+    assert.equal(conflictFail.status, 422);
     assert.equal(conflictFail.json.code, 'CRUCE_HORARIO');
   } finally {
     cleanup();
@@ -134,14 +134,14 @@ test('Integracion: pago PENDIENTE impide confirmar y simulador APROBADO habilita
   try {
     const token = await loginAs('202200890');
 
-    // 1. Con pago PENDIENTE rechaza
+    // 1. Con pago PENDIENTE rechaza con 422 PAGO_PENDIENTE (CU-05 paso 2.E)
     const blocked = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token,
       body: { seccionIds: [1, 2], idempotencyKey: 'key-pay-block-0001' },
     });
-    assert.equal(blocked.status, 400);
-    assert.equal(blocked.json.code, 'PAGO_NO_APROBADO');
+    assert.equal(blocked.status, 422);
+    assert.equal(blocked.json.code, 'PAGO_PENDIENTE');
 
     // 2. Simular pago APROBADO
     const simOk = await apiRequest('/api/payments/simulate', {
@@ -199,7 +199,7 @@ test('Integracion: rollback atomico multi-seccion cuando una seccion tiene 0 vac
       body: { seccionIds: [1, 3], idempotencyKey: 'key-rollback-0001' },
     });
     assert.equal(res.status, 409);
-    assert.equal(res.json.code, 'SECCION_SIN_VACANTES');
+    assert.equal(res.json.code, 'VACANTES_AGOTADAS');
 
     const after = await adapter
       .prepare('SELECT vacantes_ocupadas FROM secciones WHERE id = 1')
@@ -239,11 +239,11 @@ test('Integracion: carrera de ultima vacante (25 estudiantes compitiendo por 5 c
 
     const createdCount = responses.filter((r) => r.status === 201).length;
     const conflictCount = responses.filter(
-      (r) => r.status === 409 && r.json.code === 'SECCION_SIN_VACANTES',
+      (r) => r.status === 409 && r.json.code === 'VACANTES_AGOTADAS',
     ).length;
 
     assert.equal(createdCount, 5, 'Deben confirmarse exactamente 5 vacantes');
-    assert.equal(conflictCount, 20, 'Los otros 20 deben recibir 409 SECCION_SIN_VACANTES');
+    assert.equal(conflictCount, 20, 'Los otros 20 deben recibir 409 VACANTES_AGOTADAS');
 
     const secRow = await adapter
       .prepare('SELECT capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = 12')
@@ -495,9 +495,9 @@ test('Integracion (IT-D1-03): 30 estudiantes compitiendo por 1 sola vacante (1 e
     );
 
     const created = responses.filter((r) => r.status === 201);
-    const conflicts = responses.filter((r) => r.status === 409 && r.json.code === 'SECCION_SIN_VACANTES');
+    const conflicts = responses.filter((r) => r.status === 409 && r.json.code === 'VACANTES_AGOTADAS');
     assert.equal(created.length, 1, 'Solo 1 estudiante debe obtener la unica vacante');
-    assert.equal(conflicts.length, 29, 'Los otros 29 deben recibir 409 SECCION_SIN_VACANTES');
+    assert.equal(conflicts.length, 29, 'Los otros 29 deben recibir 409 VACANTES_AGOTADAS');
 
     const secRow = await adapter
       .prepare('SELECT capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = 12')
@@ -704,6 +704,350 @@ test('Integracion: rutas alias del contrato SDD (/api/public/structure, /api/pub
     const auditLogsRes = await apiRequest('/api/admin/audit-logs', { token: adminToken });
     assert.equal(auditLogsRes.status, 200);
     assert.ok(Array.isArray(auditLogsRes.json.logs));
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion (CU-01, CU-07, CU-09): cookie HttpOnly revocable, gestion de periodos y auditoria paginada por cursor', async () => {
+  const { apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    // CU-01: Login devuelve Set-Cookie HttpOnly y permite autenticarse por Cookie
+    const loginRes = await apiRequest('/api/auth/login', {
+      method: 'POST',
+      body: { identifier: '202100452', password: 'Unsch2025!' },
+    });
+    assert.equal(loginRes.status, 200);
+    const setCookie = loginRes.headers.get('Set-Cookie') ?? '';
+    assert.ok(setCookie.includes('unsch_session=') && setCookie.includes('HttpOnly'));
+    const cookiePair = setCookie.split(';')[0]!;
+
+    const meCookie = await apiRequest('/api/auth/me', { headers: { Cookie: cookiePair } });
+    assert.equal(meCookie.status, 200);
+
+    const logoutCookie = await apiRequest('/api/auth/logout', {
+      method: 'POST',
+      headers: { Cookie: cookiePair },
+    });
+    assert.equal(logoutCookie.status, 200);
+    assert.ok((logoutCookie.headers.get('Set-Cookie') ?? '').includes('Max-Age=0'));
+
+    const meRevoked = await apiRequest('/api/auth/me', { headers: { Cookie: cookiePair } });
+    assert.equal(meRevoked.status, 401);
+
+    // CU-07: Crear periodo en CONFIGURACION, activar, cerrar y rechazar transicion invalida
+    const adminToken = await loginAs('admin.oti');
+    const createP = await apiRequest('/api/admin/periods', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        codigo: '2026-I',
+        nombre: 'Semestre Académico 2026-I',
+        fechaInicio: '2026-03-15',
+        fechaFin: '2026-07-30',
+      },
+    });
+    assert.equal(createP.status, 201);
+    assert.equal(createP.json.data.estado, 'CONFIGURACION');
+    const newPeriodId = createP.json.data.periodId as number;
+
+    const actP = await apiRequest(`/api/admin/periods/${newPeriodId}/status`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { estado: 'ACTIVO' },
+    });
+    assert.equal(actP.status, 200);
+    assert.equal(actP.json.data.nuevo, 'ACTIVO');
+
+    const closeP = await apiRequest(`/api/admin/periods/${newPeriodId}/status`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { estado: 'CERRADO' },
+    });
+    assert.equal(closeP.status, 200);
+
+    const invalidTrans = await apiRequest(`/api/admin/periods/${newPeriodId}/status`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { estado: 'ACTIVO' },
+    });
+    assert.equal(invalidTrans.status, 409);
+    assert.equal(invalidTrans.json.code, 'TRANSICION_PERIODO_INVALIDA');
+
+    // CU-09: Auditoria paginada por cursor y validacion de cursor invalido
+    const page1 = await apiRequest('/api/admin/audit?limit=2', { token: adminToken });
+    assert.equal(page1.status, 200);
+    assert.equal(page1.json.logs.length, 2);
+    assert.ok(typeof page1.json.nextCursor === 'number');
+
+    const page2 = await apiRequest(`/api/admin/audit?limit=2&cursor=${page1.json.nextCursor}`, {
+      token: adminToken,
+    });
+    assert.equal(page2.status, 200);
+    assert.ok(page2.json.logs.length > 0);
+    assert.ok(page2.json.logs[0].id < page1.json.nextCursor);
+
+    const badCursor = await apiRequest('/api/admin/audit?cursor=abc', { token: adminToken });
+    assert.equal(badCursor.status, 400);
+    assert.equal(badCursor.json.code, 'CURSOR_INVALIDO');
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion (CU-03 5.B, CU-10, CU-11, CU-12, CU-13): turno Lima, estado, borrador optimista, alternativas y conciliacion', async () => {
+  const { apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const token = await loginAs('202100452');
+
+    // CU-10: Consultar turno en hora peruana America/Lima
+    const turnRes = await apiRequest('/api/academic/my-turn', { token });
+    assert.equal(turnRes.status, 200);
+    assert.equal(turnRes.json.turn.zonaHoraria, 'America/Lima');
+    assert.equal(turnRes.json.turn.estadoTurno, 'ABIERTO');
+
+    // CU-11: Consultar estado antes de confirmar -> SIN_MATRICULA
+    const statusBefore = await apiRequest('/api/enrollments/status', { token });
+    assert.equal(statusBefore.status, 200);
+    assert.equal(statusBefore.json.status.estado, 'SIN_MATRICULA');
+
+    // CU-12: Guardar y recuperar borrador con control de version optimista
+    const save1 = await apiRequest('/api/enrollments/draft', {
+      method: 'PUT',
+      token,
+      body: { seccionIds: [1, 2], expectedVersion: 0 },
+    });
+    assert.equal(save1.status, 200);
+    assert.equal(save1.json.draft.version, 1);
+
+    const staleSave = await apiRequest('/api/enrollments/draft', {
+      method: 'PUT',
+      token,
+      body: { seccionIds: [1], expectedVersion: 0 },
+    });
+    assert.equal(staleSave.status, 409);
+    assert.equal(staleSave.json.code, 'VERSION_OBSOLETA');
+
+    const getDraft = await apiRequest('/api/enrollments/draft', { token });
+    assert.equal(getDraft.status, 200);
+    assert.deepEqual(getDraft.json.draft.seccionIds, [1, 2]);
+    assert.equal(getDraft.json.draft.version, 1);
+
+    // CU-13: Buscar alternativas compatibles para IS-401 (cursoId 5) cuando Sec B (id 3) esta agotada
+    // Sec A (id 2) tiene vacantes y no se cruza con IS-341 A (id 1)
+    const altRes = await apiRequest('/api/offerings/alternatives?cursoId=5&selectedSeccionIds=1,3', {
+      token,
+    });
+    assert.equal(altRes.status, 200);
+    assert.ok(altRes.json.data.alternatives.some((s: { id: number }) => s.id === 2));
+
+    // CU-03 5.B: Conciliacion administrativa de orden de pago
+    const orderRes = await apiRequest('/api/payments/orders', { method: 'POST', token });
+    assert.equal(orderRes.status, 201);
+    const adminToken = await loginAs('admin.oti');
+    const reconRes = await apiRequest(
+      `/api/admin/payments/orders/${orderRes.json.order.orderNumber}/reconcile`,
+      { method: 'POST', token: adminToken },
+    );
+    assert.equal(reconRes.status, 200);
+    assert.equal(reconRes.json.order.orderNumber, orderRes.json.order.orderNumber);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion: Plan 2018-R corregido de Ingenieria de Sistemas (areas, no exonerables, creditos requisito y prerrequisitos)', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const adminToken = await loginAs('admin.oti');
+    const episRes = await apiRequest('/api/admin/overview?facultadId=1&escuelaId=1&planId=1', {
+      token: adminToken,
+    });
+    assert.equal(episRes.status, 200);
+    const cursos = episRes.json.data.cursos as Array<{
+      codigo: string;
+      nombre: string;
+      creditos: number;
+      serie: number;
+      tipo: string;
+      areaCurricular: string;
+      esNoExonerable: boolean;
+      creditosRequisito: number;
+    }>;
+
+    // Verificar cursos clave del Plan 2018-R (plan_estudios_ingenieria_sistemas_unsch_2018r.md)
+    const is181 = cursos.find((c) => c.codigo === 'IS-181');
+    assert.equal(is181?.nombre, 'Fundamentos de sistemas de información');
+    assert.equal(is181?.creditos, 3);
+    assert.equal(is181?.areaCurricular, 'Estudios específicos');
+
+    const is488 = cursos.find((c) => c.codigo === 'IS-488');
+    assert.equal(is488?.nombre, 'Arquitectura de software');
+    assert.equal(is488?.creditos, 4);
+    assert.equal(is488?.serie, 400);
+
+    const is589 = cursos.find((c) => c.codigo === 'IS-589');
+    assert.equal(is589?.nombre, 'Prácticas preprofesionales');
+    assert.equal(is589?.esNoExonerable, true);
+    assert.equal(is589?.creditosRequisito, 160);
+
+    const is480 = cursos.find((c) => c.codigo === 'IS-480');
+    assert.equal(is480?.nombre, 'Servicio social universitario');
+    assert.equal(is480?.esNoExonerable, true);
+
+    const electivos = ['IS-882', 'IS-884', 'IS-883', 'IS-885', 'IS-886', 'IS-888'];
+    for (const code of electivos) {
+      const el = cursos.find((c) => c.codigo === code);
+      assert.ok(el, `Debe existir electivo oficial ${code}`);
+      assert.equal(el.tipo, 'ELECTIVO');
+      assert.equal(el.creditos, 3);
+      assert.equal(el.creditosRequisito, 126);
+    }
+
+    // Verificar creditos de grado actualizados en planes_estudio (217 para EPIS 2018-R)
+    const planRow = await adapter
+      .prepare('SELECT creditos_grado, creditos_ingles, eventos_academicos_min FROM planes_estudio WHERE id = 1')
+      .first<{ creditos_grado: number; creditos_ingles: number; eventos_academicos_min: number }>();
+    assert.equal(planRow?.creditos_grado, 217);
+    assert.equal(planRow?.creditos_ingles, 6);
+    assert.equal(planRow?.eventos_academicos_min, 5);
+
+    // Verificar prerrequisito real IS-488 -> IS-388 en tabla prerrequisitos
+    const prereqRow = await adapter
+      .prepare(
+        `SELECT cr.codigo AS req_codigo
+         FROM prerrequisitos pr
+         JOIN plan_cursos pc ON pc.id = pr.plan_curso_id
+         JOIN cursos c ON c.id = pc.curso_id
+         JOIN cursos cr ON cr.id = pr.curso_requisito_id
+         WHERE pc.plan_id = 1 AND c.codigo = 'IS-488'`,
+      )
+      .first<{ req_codigo: string }>();
+    assert.equal(prereqRow?.req_codigo, 'IS-388');
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ventanas America/Lima, ficha siempre visible, politica versionada y cabeceras Cloudflare', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    // 1. Verificar cabeceras Cloudflare/Observabilidad (RNF-05, RNF-10) y Cookie Secure bajo HTTPS
+    const httpsLogin = await apiRequest('/api/auth/login', {
+      method: 'POST',
+      headers: { 'X-Forwarded-Proto': 'https', 'X-Request-Id': 'req-trace-cf-001' },
+      body: { identifier: '202100452', password: 'Unsch2025!' },
+    });
+    assert.equal(httpsLogin.status, 200);
+    assert.equal(httpsLogin.headers.get('X-Request-Id'), 'req-trace-cf-001');
+    assert.ok((httpsLogin.headers.get('Server-Timing') ?? '').startsWith('app;dur='));
+    assert.equal(httpsLogin.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.ok((httpsLogin.headers.get('Set-Cookie') ?? '').includes('Secure'));
+
+    const pubRes = await apiRequest('/api/public/structure');
+    assert.equal(pubRes.headers.get('Cache-Control'), 'public, max-age=30, s-maxage=30');
+
+    const studentToken = httpsLogin.json.token as string;
+    const adminToken = await loginAs('admin.oti');
+
+    // 2. RF-05: /api/academic/eligible-courses excluye inelegibles (IS-405 id 8 sin IS-403) y expone motivoBloqueo
+    const eligRes = await apiRequest('/api/academic/eligible-courses', { token: studentToken });
+    assert.equal(eligRes.status, 200);
+    const eligibleIds = (eligRes.json.data.sections as Array<{ id: number }>).map((s) => s.id);
+    const ineligibleList = eligRes.json.data.ineligibleSections as Array<{
+      id: number;
+      motivoBloqueo: string;
+    }>;
+    assert.ok(!eligibleIds.includes(8), 'IS-405 no debe figurar en sections elegibles');
+    const blockedIs405 = ineligibleList.find((s) => s.id === 8);
+    assert.ok(blockedIs405?.motivoBloqueo.includes('IS-403'));
+
+    // 3. RF-20 / CA-03: Publicar politica versionada con tope 6 cr. para REGULAR -> 8 cr. da 422 EXCESO_CREDITOS
+    const pol1 = await apiRequest('/api/admin/policies', {
+      method: 'POST',
+      token: adminToken,
+      body: { condicionAcademica: 'REGULAR', maxCreditos: 6 },
+    });
+    assert.equal(pol1.status, 201);
+    assert.equal(pol1.json.policy.version, 1);
+
+    const excessRes = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: studentToken,
+      body: { seccionIds: [1, 2], idempotencyKey: 'key-pol-excess-001' }, // 4 + 4 = 8 cr > 6
+    });
+    assert.equal(excessRes.status, 422);
+    assert.equal(excessRes.json.code, 'EXCESO_CREDITOS');
+
+    // Subir politica a version 2 (22 cr.) y confirmar -> guarda politica_version = 2
+    const pol2 = await apiRequest('/api/admin/policies', {
+      method: 'POST',
+      token: adminToken,
+      body: { condicionAcademica: 'REGULAR', maxCreditos: 22 },
+    });
+    assert.equal(pol2.status, 201);
+    assert.equal(pol2.json.policy.version, 2);
+
+    const okConfirm = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: studentToken,
+      body: { seccionIds: [1, 2], idempotencyKey: 'key-ca09-confirm-001' },
+    });
+    assert.equal(okConfirm.status, 201);
+    const matRow = await adapter
+      .prepare('SELECT politica_version FROM matriculas WHERE estudiante_id = 1 LIMIT 1')
+      .first<{ politica_version: number }>();
+    assert.equal(matRow?.politica_version, 2);
+
+    // 4. RF-16 / RF-22 / CA-08 / CA-09: Cerrar ventana en America/Lima
+    const closeWin = await apiRequest('/api/admin/windows', {
+      method: 'PUT',
+      token: adminToken,
+      body: {
+        condicionAcademica: 'REGULAR',
+        cohorte: 'REGULAR',
+        inicioIso: '2025-03-19T08:00:00-05:00',
+        cierreIso: '2025-03-19T10:00:00-05:00',
+        habilitadaOti: true,
+      },
+    });
+    assert.equal(closeWin.status, 200);
+
+    // Con ventana cerrada: ficha (/api/auth/me) sigue visible (RF-22), pero oferta queda vacia (RF-04, RF-16)
+    const meClosed = await apiRequest('/api/auth/me', { token: studentToken });
+    assert.equal(meClosed.status, 200);
+    assert.equal(meClosed.json.profile.codigoEstudiante, '202100452');
+    assert.equal(meClosed.json.turn.estadoTurno, 'CERRADO');
+
+    const offClosed = await apiRequest('/api/offerings', { token: studentToken });
+    assert.equal(offClosed.status, 200);
+    assert.equal(offClosed.json.data.turnBlocked, true);
+    assert.equal(offClosed.json.data.sections.length, 0);
+
+    // Reintento idempotente con misma clave tras el cierre sigue devolviendo 200 (RF-10, CA-09)
+    const replayAfterClose = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: studentToken,
+      body: { seccionIds: [1, 2], idempotencyKey: 'key-ca09-confirm-001' },
+    });
+    assert.equal(replayAfterClose.status, 200);
+    assert.equal(replayAfterClose.json.idempotentReplay, true);
+
+    // Intento NUEVO de otro estudiante REGULAR con ventana cerrada se rechaza con 409 VENTANA_CERRADA (CA-09)
+    const otherToken = await loginAs('est.carga01');
+    const newAttemptClosed = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: otherToken,
+      body: { seccionIds: [1], idempotencyKey: 'key-ca09-new-closed-001' },
+    });
+    assert.equal(newAttemptClosed.status, 409);
+    assert.equal(newAttemptClosed.json.code, 'VENTANA_CERRADA');
+
+    // Consulta de estado (CU-11 / CA-08) sigue mostrando CONFIRMADA tras cierre
+    const statusAfterClose = await apiRequest('/api/enrollments/status', { token: studentToken });
+    assert.equal(statusAfterClose.status, 200);
+    assert.equal(statusAfterClose.json.status.estado, 'CONFIRMADA');
+    assert.equal(statusAfterClose.json.status.constanciaDisponible, true);
   } finally {
     cleanup();
   }

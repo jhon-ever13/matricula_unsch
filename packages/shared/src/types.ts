@@ -290,6 +290,9 @@ export interface AdminOverview {
     serie: CourseSeries;
     paridadSemestre: SemesterParity;
     tipo: CourseType;
+    areaCurricular: string;
+    esNoExonerable: boolean;
+    creditosRequisito: number;
     planId: number;
   }>;
   secciones: OfferingSection[];
