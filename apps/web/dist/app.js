@@ -10,13 +10,16 @@ const state = {
   receipt: null,
   portalStats: null,
   courses: [],
+  offerReason: null,
+  draftVersion: null,
+  alternatives: null,
   selectedIds: [],
   search: '',
   cicloFilter: 'ALL',
   activeTab: 'pregrado',
   serviceSearch: '',
   showPass: false,
-  loginIdentifier: '202100452',
+  loginIdentifier: '27220452',
   loginPassword: 'Unsch2025!',
   adminOverview: null,
   admFacultadId: 1,
@@ -31,7 +34,6 @@ const state = {
   flashSuccess: null,
   infoNotice: null,
   showModal: false,
-  showIzipayModal: false,
   idempotencyKey: crypto.randomUUID(),
 };
 
@@ -55,7 +57,7 @@ async function api(path, options = {}) {
   if (state.token) headers.set('Authorization', `Bearer ${state.token}`);
   const res = await fetch(path, { ...options, headers });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || 'Error en la solicitud.');
+  if (!res.ok) throw Object.assign(new Error(data.message || 'Error en la solicitud.'), { status: res.status, code: data.code, details: data.details });
   return data;
 }
 
@@ -124,9 +126,15 @@ async function loadSession() {
     state.profile = me.profile;
     state.payment = me.payment;
     state.receipt = me.receipt;
-  } catch {
-    state.token = null;
-    localStorage.removeItem(TOKEN_KEY);
+  } catch (error) {
+    if (error.status === 401) {
+      state.token = null;
+      state.user = null;
+      state.profile = null;
+      state.payment = null;
+      state.receipt = null;
+      localStorage.removeItem(TOKEN_KEY);
+    }
   }
 }
 
@@ -146,6 +154,19 @@ async function loadRouteData() {
   if (state.route === '/matricula' && state.user?.rol === 'ESTUDIANTE') {
     const res = await api('/api/offerings');
     state.courses = res.data.courses;
+    state.offerReason = res.data.turnReason;
+    if (state.profile) state.profile.creditosMaximos = res.data.creditosMaximos;
+    try {
+      const { draft } = await api('/api/enrollments/draft');
+      state.selectedIds = draft.validSeccionIds;
+      state.draftVersion = draft.version;
+      if (draft.unavailableSeccionIds.length) {
+        state.infoNotice = `${draft.unavailableSeccionIds.length} secciones del borrador cambiaron o se agotaron.`;
+      }
+    } catch {
+      state.draftVersion = null;
+      state.infoNotice = 'No se pudo recuperar el borrador.';
+    }
   }
   if (state.route === '/admin' && state.user?.rol === 'ADMIN') {
     const params = new URLSearchParams();
@@ -287,7 +308,7 @@ function renderStepper() {
     { path: '/estudiante', label: '1. Ficha Académica', icon: 'person', done: true },
     { path: '/pagos', label: '2. Pago Matrícula', icon: 'payments', done: payOk },
     { path: '/matricula', label: '3. Selección y Horario', icon: 'calendar_view_week', done: hasMat },
-    { path: '/constancia', label: '4. Constancia Oficial', icon: 'verified', done: hasMat },
+    { path: '/constancia', label: '4. Constancia de matrícula', icon: 'verified', done: hasMat },
   ];
   return `
   <div class="no-print bg-surface-container-lowest border-b border-surface-border">
@@ -378,9 +399,9 @@ function renderPortal() {
   ];
 
   const demoAccounts = [
-    { id: '202100452', label: 'Regular', code: '202100452', badge: '22 cr.', icon: 'school' },
-    { id: '202001108', label: 'Tercio Sup.', code: '202001108', badge: '26 cr.', icon: 'workspace_premium' },
-    { id: '202200890', label: 'Pago Pend.', code: '202200890', badge: 'Simular', icon: 'payments' },
+    { id: '27220452', label: 'Regular (27)', code: '27220452', badge: '22 cr.', icon: 'school' },
+    { id: '27200108', label: 'Tercio Sup.', code: '27200108', badge: '26 cr.', icon: 'workspace_premium' },
+    { id: '27220890', label: 'Pago Pend.', code: '27220890', badge: 'Simular', icon: 'payments' },
     { id: 'admin.oti', label: 'Admin OTI', code: 'admin.oti', badge: 'OTI', icon: 'admin_panel_settings' },
   ];
 
@@ -447,7 +468,7 @@ function renderPortal() {
                     <label class="text-xs text-on-surface font-semibold" for="unsch-user">Código / Usuario</label>
                     <div class="relative flex items-center">
                       <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">badge</span>
-                      <input id="unsch-user" type="text" value="${esc(state.loginIdentifier)}" required placeholder="Ej. 202100452" class="w-full h-10 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
+                      <input id="unsch-user" type="text" value="${esc(state.loginIdentifier)}" required placeholder="Ej. 27220452" class="w-full h-10 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
                     </div>
                   </div>
 
@@ -598,7 +619,7 @@ function renderStudentDashboard() {
         </div>
         <div>
           <div class="flex flex-wrap items-center gap-2 mb-1.5">
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary-container text-secondary-fixed">Semestre 2025-I • Plan ${esc(p.planCodigo)}</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary-container text-secondary-fixed">${esc(p.periodoCodigo || 'Sin periodo configurado')} · Plan ${esc(p.planCodigo)}</span>
             <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${
               p.condicionAcademica === 'TERCIO_SUPERIOR' ? 'bg-unsch-tercio text-white' : 'bg-white/15 text-white'
             }">${esc(p.condicionAcademica)} • Máx. ${p.creditosMaximos} créditos</span>
@@ -617,14 +638,28 @@ function renderStudentDashboard() {
       </div>
     </div>
 
+    ${
+      p.perfilCompleto === false
+        ? `<div role="alert" data-testid="profile-incomplete-alert" class="p-4 rounded-xl bg-unsch-alert-bg border border-unsch-alert text-state-danger text-sm">
+            <div class="font-bold mb-1 flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px]">warning</span>
+              Perfil académico incompleto — selecciones y confirmaciones nuevas bloqueadas
+            </div>
+            <ul class="m-0 pl-5 text-xs space-y-1">
+              ${(p.perfilIncidencias || []).map((inc) => `<li>${esc(inc)}</li>`).join('')}
+            </ul>
+          </div>`
+        : ''
+    }
+
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="card-elevated p-4 flex items-center gap-3">
         <div class="w-11 h-11 rounded-lg bg-primary/10 text-primary flex items-center justify-center"><span class="material-symbols-outlined">badge</span></div>
-        <div><div class="text-[11px] font-bold text-text-muted uppercase">Código / DNI</div><div class="text-xl font-bold tabular-nums">${esc(p.codigoEstudiante)}</div><div class="text-[11px] text-text-muted">DNI: ${esc(p.dni)}</div></div>
+        <div><div class="text-[11px] font-bold text-text-muted uppercase">Código UNSCH / Ingreso</div><div class="text-xl font-bold tabular-nums">${esc(p.codigoEstudiante)}</div><div class="text-[11px] text-text-muted">Ingreso ${esc(p.periodoIngreso || 'por registrar')}</div></div>
       </div>
       <div class="card-elevated p-4 flex items-center gap-3">
         <div class="w-11 h-11 rounded-lg bg-secondary-container/25 text-secondary flex items-center justify-center"><span class="material-symbols-outlined">grade</span></div>
-        <div><div class="text-[11px] font-bold text-text-muted uppercase">Promedio Ponderado</div><div class="text-xl font-bold text-primary tabular-nums">${p.promedioPonderado.toFixed(2)}</div><div class="text-[11px] text-text-muted">Ciclo ${p.cicloActual}</div></div>
+        <div><div class="text-[11px] font-bold text-text-muted uppercase">Promedio • Serie y Ciclo</div><div class="text-xl font-bold text-primary tabular-nums">${p.promedioPonderado.toFixed(2)}</div><div class="text-[11px] text-text-muted">${p.serieActual === null ? 'Progresión por registrar' : `Serie ${p.serieActual} · Ciclo ${p.cicloActual}`}</div>${p.creditosObligatorios != null ? `<div class="text-[11px] text-text-muted">${p.creditosObligatorios} créditos oblig.</div>` : ''}</div>
       </div>
       <div class="card-elevated p-4 flex items-center gap-3">
         <div class="w-11 h-11 rounded-lg ${payOk ? 'bg-unsch-success-bg text-state-success' : 'bg-unsch-amber-bg text-state-warning'} flex items-center justify-center"><span class="material-symbols-outlined">payments</span></div>
@@ -632,7 +667,7 @@ function renderStudentDashboard() {
       </div>
       <div class="card-elevated p-4 flex items-center gap-3">
         <div class="w-11 h-11 rounded-lg bg-unsch-lab-bg text-unsch-lab-dark flex items-center justify-center"><span class="material-symbols-outlined">assignment_turned_in</span></div>
-        <div><div class="text-[11px] font-bold text-text-muted uppercase">Matrícula 2025-I</div><div>${
+        <div><div class="text-[11px] font-bold text-text-muted uppercase">Matrícula ${esc(p.periodoCodigo)}</div><div>${
           state.receipt
             ? `<a href="/constancia" data-nav="/constancia" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-unsch-success-bg text-state-success hover:underline">CONFIRMADA (${state.receipt.totalCreditos} cr.)</a>`
             : '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-surface-container text-text-muted">SIN CONFIRMAR</span>'
@@ -702,12 +737,17 @@ function renderEnrollment() {
 
   return `
   ${renderStepper()}
+  ${state.offerReason ? `<p role="status" class="max-w-7xl mx-auto px-4 pt-4 text-sm text-text-muted">${esc(state.offerReason)}</p>` : ''}
+  ${state.alternatives ? `<div role="status" class="max-w-7xl mx-auto px-4 pt-4 text-sm">
+    ${state.alternatives.length ? 'Secciones alternativas con cupo' : 'No hay secciones alternativas compatibles.'}
+    ${state.alternatives.map((section) => `<button type="button" class="mx-2 underline" data-toggle-sec="${section.id}">Elegir sección ${esc(section.codigoSeccion)}</button>`).join('')}
+  </div>` : ''}
   <div class="max-w-7xl mx-auto px-4 lg:px-8 py-6 flex flex-col gap-5">
     ${
       state.receipt
         ? `<div class="p-4 rounded-xl bg-unsch-success-bg border border-unsch-success flex flex-wrap justify-between items-center gap-3">
             <span class="text-sm text-state-success font-bold">Ya cuentas con matrícula confirmada (${esc(state.receipt.codigoVerificacion)}) — ${state.receipt.totalCreditos} créditos.</span>
-            <button class="px-4 py-2 rounded-lg bg-state-success text-white text-xs font-bold" type="button" data-nav="/constancia">Ver Constancia Oficial</button>
+            <button class="px-4 py-2 rounded-lg bg-state-success text-white text-xs font-bold" type="button" data-nav="/constancia">Ver constancia</button>
           </div>`
         : ''
     }
@@ -739,11 +779,11 @@ function renderEnrollment() {
       </div>
 
       <div class="flex items-center gap-2">
-        <button id="saveDraftBtn" type="button" ${state.receipt || selectedSections.length === 0 ? 'disabled' : ''} class="px-3.5 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest disabled:opacity-45 text-text-main text-xs font-bold flex items-center gap-1.5 transition-colors">
+        <button id="saveDraftBtn" type="button" ${state.receipt || state.offerReason || state.draftVersion === null ? 'disabled' : ''} class="px-3.5 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest disabled:opacity-45 text-text-main text-xs font-bold flex items-center gap-1.5 transition-colors">
           <span class="material-symbols-outlined text-[16px]">bookmark_add</span>
           <span>Guardar borrador</span>
         </button>
-        <button id="openConfirmBtn" type="button" ${state.receipt || selectedSections.length === 0 || !evalRes.eligible ? 'disabled' : ''} class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm">
+        <button id="openConfirmBtn" type="button" ${state.receipt || state.offerReason || selectedSections.length === 0 || !evalRes.eligible ? 'disabled' : ''} class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm">
           <span>Confirmar Matrícula (${selectedSections.length})</span>
           <span class="material-symbols-outlined text-[18px]">task_alt</span>
         </button>
@@ -857,7 +897,7 @@ function renderEnrollment() {
             <div class="bg-white rounded-xl max-w-xl w-full p-6 shadow-2xl border border-surface-border">
               <div class="flex items-center gap-3 mb-2">
                 ${logoHtml('h-9 w-9 object-contain')}
-                <h2 class="text-lg font-bold text-primary m-0">Resumen Previo de Matrícula 2025-I</h2>
+                <h2 class="text-lg font-bold text-primary m-0">Resumen de matrícula ${esc(state.profile?.periodoCodigo)}</h2>
               </div>
               <p class="text-xs text-text-muted mb-3">Las vacantes se reservarán de forma atómica e idempotente en base de datos.</p>
               <div class="border border-surface-border rounded-lg divide-y divide-surface-border max-h-60 overflow-y-auto mb-3">
@@ -895,8 +935,8 @@ function renderPayments() {
         <div class="flex items-center gap-3">
           ${logoHtml('h-11 w-11 object-contain')}
           <div>
-            <span class="text-[11px] font-bold text-primary uppercase tracking-wider">Tesorería Universitaria • Simulador Académico</span>
-            <h1 class="text-xl font-bold text-text-main m-0">Estado de Pago — Semestre 2025-I</h1>
+            <span class="text-[11px] font-bold text-primary uppercase tracking-wider">Tesorería Universitaria</span>
+            <h1 class="text-xl font-bold text-text-main m-0">Estado de pago ${esc(pay?.periodoCodigo)}</h1>
           </div>
         </div>
         <span data-testid="payment-status-badge" class="px-3 py-1.5 rounded-full text-xs font-bold self-start ${
@@ -907,21 +947,20 @@ function renderPayments() {
       ${state.flashSuccess ? `<div class="mt-4 p-3 rounded-lg bg-unsch-success-bg border border-unsch-success text-state-success text-sm font-semibold">${esc(state.flashSuccess)}</div>` : ''}
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5 text-sm">
-        <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Concepto</div><div class="font-semibold">${esc(pay?.concepto || 'Derecho de Matrícula Regular Pregrado 2025-I')}</div></div>
+        <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Concepto</div><div class="font-semibold">${esc(pay?.concepto || 'Derecho de matrícula')}</div></div>
         <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Código Operación</div><div class="font-bold tabular-nums">${esc(pay?.codigoOperacion || '---')}</div></div>
         <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Importe Oficial</div><div class="text-lg font-bold text-primary tabular-nums">S/ ${(pay?.monto ?? 120).toFixed(2)}</div></div>
         <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Pasarela / Adaptador</div><div class="font-semibold">${esc(pay?.pasarela || 'SIMULADOR_BN_IZIPAY')}</div></div>
       </div>
 
-      <div class="pt-4 border-t border-surface-border">
+      ${pay?.simulacionDisponible ? `<div class="pt-4 border-t border-surface-border">
         <p class="text-sm font-bold text-text-main mb-2">Simulador de Estados de Pago (Demostración de Regla Económica)</p>
         <div class="flex flex-wrap gap-2.5">
           <button type="button" data-sim-pay="APROBADO" data-testid="simulate-pay-approved" class="px-4 py-2 rounded-lg bg-state-success text-white text-xs font-bold">Simular Pago APROBADO</button>
           <button type="button" data-sim-pay="PENDIENTE" class="px-4 py-2 rounded-lg bg-unsch-amber text-white text-xs font-bold">Simular PENDIENTE</button>
           <button type="button" data-sim-pay="RECHAZADO" class="px-4 py-2 rounded-lg bg-unsch-alert text-white text-xs font-bold">Simular RECHAZADO</button>
-          <button id="openIzipayBtn" type="button" class="px-4 py-2 rounded-lg border border-primary text-primary hover:bg-primary/5 text-xs font-bold">Abrir Checkout Izipay Sandbox</button>
         </div>
-      </div>
+      </div>` : '<button type="button" class="mt-4 text-sm underline" data-nav="/pagos">Consultar estado del pago</button>'}
 
       ${
         pay?.estado === 'APROBADO'
@@ -930,26 +969,6 @@ function renderPayments() {
       }
     </div>
 
-    ${
-      state.showIzipayModal
-        ? `<div class="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-            <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-surface-border">
-              <div class="flex items-center justify-between border-b border-surface-border pb-3 mb-4">
-                <div><h2 class="text-base font-bold text-primary m-0">Pasarela Izipay Sandbox</h2><p class="text-[11px] text-text-muted m-0">Simulación académica sin cobros reales</p></div>
-                <span class="px-2 py-0.5 rounded bg-unsch-amber-bg text-state-warning text-[10px] font-bold">SANDBOX</span>
-              </div>
-              <div class="space-y-3 text-sm mb-5">
-                <div class="p-3 rounded-lg bg-surface-container-low"><div class="text-[11px] text-text-muted">Tarjeta de Prueba</div><div class="font-mono font-bold">4551 •••• •••• 0004</div></div>
-                <div class="p-3 rounded-lg bg-surface-container-low"><div class="text-[11px] text-text-muted">Importe</div><div class="font-bold text-primary">S/ 120.00 PEN</div></div>
-              </div>
-              <div class="flex justify-end gap-2">
-                <button id="closeIzipayBtn" type="button" class="px-4 py-2 rounded-lg bg-surface-container text-xs font-semibold">Cancelar</button>
-                <button id="confirmIzipayBtn" type="button" class="px-4 py-2 rounded-lg bg-primary-container text-white text-xs font-bold">Autorizar Pago Sandbox</button>
-              </div>
-            </div>
-          </div>`
-        : ''
-    }
   </div>`;
 }
 
@@ -970,8 +989,8 @@ function renderReceipt() {
   <div class="max-w-5xl mx-auto px-4 lg:px-8 py-6 flex flex-col gap-5">
     <div class="no-print flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h1 class="text-xl font-bold text-text-main m-0">Constancia Oficial de Matrícula</h1>
-        <p class="text-xs text-text-muted m-0">Documento electrónico verificable — Semestre ${esc(r.periodoCodigo)}</p>
+        <h1 class="text-xl font-bold text-text-main m-0">Constancia de Matrícula</h1>
+        <p class="text-xs text-text-muted m-0">Demostración académica · Semestre ${esc(r.periodoCodigo)}</p>
       </div>
       <button type="button" onclick="window.print()" class="px-4 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover text-white text-sm font-bold flex items-center gap-2">
         <span class="material-symbols-outlined text-[18px]">print</span>
@@ -1216,6 +1235,7 @@ function renderAdmin() {
     <div class="flex items-center gap-1.5 bg-surface-container-low p-1.5 rounded-xl border border-surface-border overflow-x-auto">
       ${[
         { id: 'secciones', label: 'Secciones y Vacantes', icon: 'event_seat', count: ov.secciones.length },
+        { id: 'bloques', label: 'Apertura en Bloque', icon: 'publish', count: allowedSeries.length },
         { id: 'plan', label: 'Plan de Estudios', icon: 'menu_book', count: ov.cursos.length },
         { id: 'pagos', label: 'Control de Pagos', icon: 'payments', count: ov.pagos.length },
         { id: 'auditoria', label: 'Auditoría', icon: 'history', count: ov.auditoria.length },
@@ -1281,7 +1301,7 @@ function renderAdmin() {
                                 <div class="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden"><div class="h-full ${barColor} rounded-full" style="width:${Math.min(ratio, 100)}%"></div></div>
                               </td>
                               <td class="py-2.5 px-3 text-right">
-                                <button type="button" data-add-cap="${s.id}" data-cur-cap="${s.capacidadMaxima}" data-testid="add-vacancies-${esc(s.cursoCodigo)}-${esc(s.codigoSeccion)}" class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-white text-xs font-bold transition-colors">+5 Vacantes</button>
+                                <button type="button" ${isFull ? '' : 'disabled'} data-add-cap="${s.id}" data-cur-cap="${s.capacidadMaxima}" data-testid="add-vacancies-${esc(s.cursoCodigo)}-${esc(s.codigoSeccion)}" class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-white text-xs font-bold transition-colors">+5 Vacantes</button>
                               </td>
                             </tr>`;
                           })
@@ -1346,6 +1366,54 @@ function renderAdmin() {
                 </div>
               </div>
             </form>
+          </div>`
+        : ''
+    }
+
+    <!-- TAB 1b: APERTURA EN BLOQUE (CU-07 / RN-10, RN-11, RN-12) -->
+    ${
+      tab === 'bloques'
+        ? `<div class="card-elevated p-5 flex flex-col gap-4 border-t-2 border-t-secondary">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-text-main m-0">Apertura Conjunta por Bloque — ${esc(curSchool?.nombre || '')}</h2>
+                <p class="text-xs text-text-muted m-0">RN-10 a RN-12: Prepara grupos A y B sin duplicados (6 cursos en Serie 100 ingresantes, hasta 2 electivos por serie superior) y habilita matrícula en una sola transacción.</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-bold">${esc(ov.periodo.codigo)}</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div>
+                <label class="text-[11px] font-bold text-text-muted block mb-1">Cohorte</label>
+                <select id="admBlockCohorte" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold">
+                  <option value="REGULAR">REGULAR (Series por paridad)</option>
+                  <option value="INGRESANTE">INGRESANTE (6 cursos Serie 100)</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-text-muted block mb-1">Capacidad inicial Grupo A</label>
+                <input id="admBlockCapA" type="number" min="1" max="200" value="30" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-text-muted block mb-1">Capacidad inicial Grupo B</label>
+                <input id="admBlockCapB" type="number" min="1" max="200" value="30" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm" />
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-text-muted block mb-1">Alcance de Series</label>
+                <div class="h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-bold flex items-center text-primary">
+                  ${state.admSerieFilter ? `Solo Serie ${state.admSerieFilter}` : `Todas (${allowedSeries.join(', ')})`}
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-3 pt-1">
+              <button id="admPrepareBlockBtn" type="button" class="px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-text-main text-xs font-bold flex items-center gap-1.5 transition-colors">
+                <span class="material-symbols-outlined text-[18px]">build</span>
+                <span>1. Preparar Grupos A y B</span>
+              </button>
+              <button id="admPublishBlockBtn" type="button" class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors">
+                <span class="material-symbols-outlined text-[18px]">publish</span>
+                <span>2. Habilitar Matrícula (Publicar Bloque)</span>
+              </button>
+            </div>
           </div>`
         : ''
     }
@@ -1670,6 +1738,7 @@ function render() {
       const sec = state.courses.flatMap((c) => c.secciones).find((s) => s.id === id);
       if (!sec) return;
       state.idempotencyKey = crypto.randomUUID();
+      state.alternatives = null;
       if (state.selectedIds.includes(id)) {
         state.selectedIds = state.selectedIds.filter((x) => x !== id);
       } else {
@@ -1688,8 +1757,9 @@ function render() {
       try {
         const res = await api('/api/enrollments/draft', {
           method: 'PUT',
-          body: JSON.stringify({ seccionIds: state.selectedIds }),
+          body: JSON.stringify({ seccionIds: state.selectedIds, expectedVersion: state.draftVersion }),
         });
+        state.draftVersion = res.draft.version;
         state.flashSuccess = `Borrador guardado (versión ${res.draft?.version ?? 1}, ${state.selectedIds.length} sección(es)). No reserva cupos.`;
         render();
       } catch (err) {
@@ -1707,6 +1777,7 @@ function render() {
   const finalConfirmBtn = document.getElementById('finalConfirmBtn');
   if (finalConfirmBtn) {
     finalConfirmBtn.addEventListener('click', async () => {
+      finalConfirmBtn.disabled = true;
       try {
         await api('/api/enrollments/confirm', {
           method: 'POST',
@@ -1718,6 +1789,29 @@ function render() {
       } catch (err) {
         state.showModal = false;
         state.flashError = err.message;
+        if (err.code === 'VACANTES_AGOTADAS') {
+          const affected = err.details?.issues?.find((issue) => issue.cursoId);
+          try {
+            const updated = await api('/api/offerings');
+            state.courses = updated.data.courses;
+            if (affected) {
+              const result = await api(`/api/offerings/alternatives?cursoId=${affected.cursoId}&selectedSeccionIds=${state.selectedIds.join(',')}`);
+              state.alternatives = result.data.alternatives;
+            }
+          } catch {
+            state.flashError = 'No se pudieron consultar las secciones alternativas.';
+          }
+        } else if (!err.status || err.status >= 500) {
+          try {
+            const { status } = await api('/api/enrollments/status');
+            if (status.estado === 'CONFIRMADA') {
+              navigate('/constancia');
+              return;
+            }
+          } catch {
+            state.flashError = 'El estado de tu matrícula está por verificar. Vuelve a consultar tu constancia.';
+          }
+        }
         render();
       }
     });
@@ -1733,20 +1827,6 @@ function render() {
     });
   });
 
-  const openIzipayBtn = document.getElementById('openIzipayBtn');
-  if (openIzipayBtn) openIzipayBtn.addEventListener('click', () => { state.showIzipayModal = true; render(); });
-  const closeIzipayBtn = document.getElementById('closeIzipayBtn');
-  if (closeIzipayBtn) closeIzipayBtn.addEventListener('click', () => { state.showIzipayModal = false; render(); });
-  const confirmIzipayBtn = document.getElementById('confirmIzipayBtn');
-  if (confirmIzipayBtn) {
-    confirmIzipayBtn.addEventListener('click', async () => {
-      await api('/api/payments/simulate', { method: 'POST', body: JSON.stringify({ estado: 'APROBADO', pasarela: 'IZIPAY_SANDBOX_SIM' }) });
-      state.showIzipayModal = false;
-      state.flashSuccess = 'Pago autorizado vía adaptador Izipay Sandbox.';
-      await loadRouteData();
-      render();
-    });
-  }
 
   const refreshAdminBtn = document.getElementById('refreshAdminBtn');
   if (refreshAdminBtn) refreshAdminBtn.addEventListener('click', () => void loadRouteData().then(render));
@@ -1851,8 +1931,17 @@ function render() {
       try {
         const id = Number(btn.getAttribute('data-add-cap'));
         const cur = Number(btn.getAttribute('data-cur-cap'));
-        await api(`/api/admin/sections/${id}/capacity`, { method: 'PATCH', body: JSON.stringify({ capacidadMaxima: cur + 5 }) });
-        state.flashSuccess = `Capacidad ampliada a ${cur + 5} vacantes y caché pública invalidada.`;
+        const reason = window.prompt('Motivo de la ampliación de vacantes');
+        if (reason === null) return;
+        await api(`/api/admin/sections/${id}/expand`, {
+          method: 'POST',
+          body: JSON.stringify({
+            incremento: 5,
+            expectedCapacidad: cur,
+            motivo: reason,
+          }),
+        });
+        state.flashSuccess = `Capacidad ampliada a ${cur + 5} vacantes (auditada con motivo y caché invalidada).`;
         await loadRouteData();
         render();
       } catch (err) {
@@ -1861,6 +1950,74 @@ function render() {
       }
     });
   });
+
+  const prepareBlockBtn = document.getElementById('admPrepareBlockBtn');
+  if (prepareBlockBtn) {
+    prepareBlockBtn.addEventListener('click', async () => {
+      try {
+        const curFac = state.adminOverview?.facultades.find((f) => f.id === state.admFacultadId);
+        const curSchool = curFac?.escuelas.find((e) => e.id === state.admEscuelaId);
+        const maxSerie = curSchool?.serieMaxima || 500;
+        const cohorte = document.getElementById('admBlockCohorte')?.value || 'REGULAR';
+        const series =
+          cohorte === 'INGRESANTE'
+            ? [100]
+            : state.admSerieFilter
+              ? [state.admSerieFilter]
+              : [100, 200, 300, 400, 500, 600, 700].filter((s) => s <= maxSerie);
+        const res = await api('/api/admin/offer-blocks/prepare', {
+          method: 'POST',
+          body: JSON.stringify({
+            escuelaId: state.admEscuelaId,
+            planId: state.admPlanId || curSchool?.planActivoId || 1,
+            series,
+            cohorte,
+            capacidadInicialA: Number(document.getElementById('admBlockCapA')?.value || 30),
+            capacidadInicialB: Number(document.getElementById('admBlockCapB')?.value || 30),
+          }),
+        });
+        state.flashSuccess = `Bloque preparado: ${res.data.cursosPreparados} curso(s), ${res.data.seccionesAseguradas} secciones A/B listas.`;
+        await loadRouteData();
+        render();
+      } catch (err) {
+        state.flashError = err.message;
+        render();
+      }
+    });
+  }
+
+  const publishBlockBtn = document.getElementById('admPublishBlockBtn');
+  if (publishBlockBtn) {
+    publishBlockBtn.addEventListener('click', async () => {
+      try {
+        const curFac = state.adminOverview?.facultades.find((f) => f.id === state.admFacultadId);
+        const curSchool = curFac?.escuelas.find((e) => e.id === state.admEscuelaId);
+        const maxSerie = curSchool?.serieMaxima || 500;
+        const cohorte = document.getElementById('admBlockCohorte')?.value || 'REGULAR';
+        const series =
+          cohorte === 'INGRESANTE'
+            ? [100]
+            : state.admSerieFilter
+              ? [state.admSerieFilter]
+              : [100, 200, 300, 400, 500, 600, 700].filter((s) => s <= maxSerie);
+        const res = await api('/api/admin/offer-blocks/publish', {
+          method: 'POST',
+          body: JSON.stringify({
+            escuelaId: state.admEscuelaId,
+            planId: state.admPlanId || curSchool?.planActivoId || 1,
+            series,
+            cohorte,
+          }),
+        });
+        state.flashSuccess = `Matrícula habilitada en bloque (${res.data.escuelaCodigo}): series ${res.data.seriesPublicadas.join(', ')} (${res.data.totalSeccionesPublicadas} secciones).`;
+        await loadRouteData();
+        render();
+      } catch (err) {
+        state.flashError = err.message;
+        render();
+      }
+    });
+  }
 
   document.querySelectorAll('[data-adm-pay]').forEach((btn) => {
     btn.addEventListener('click', async () => {

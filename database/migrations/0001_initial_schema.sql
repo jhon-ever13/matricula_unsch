@@ -1,5 +1,5 @@
 -- Migracion 0001: Esquema Relacional del Sistema de Matricula UNSCH (Cloudflare D1 / SQLite)
--- Nota D1: No utilizar BEGIN TRANSACTION ni COMMIT explicitos dentro de migraciones SQL.
+-- D1 administra la transacción de cada migración.
 
 PRAGMA foreign_keys = ON;
 

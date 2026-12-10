@@ -4,7 +4,7 @@ import { UnschShield } from '../components/InstitutionalLayout.tsx';
 import type { AdminOverview, PaymentStatus } from '../shared.ts';
 import { getAllowedSeriesForMax } from '../shared.ts';
 
-type AdminTab = 'secciones' | 'plan' | 'pagos' | 'auditoria';
+type AdminTab = 'secciones' | 'bloques' | 'plan' | 'pagos' | 'auditoria';
 
 export function AdminDashboardPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -13,6 +13,15 @@ export function AdminDashboardPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showFacultiesGrid, setShowFacultiesGrid] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>('secciones');
+  const [blockCohorte, setBlockCohorte] = useState<'REGULAR' | 'INGRESANTE'>('REGULAR');
+  const [blockSeries, setBlockSeries] = useState<number[]>([]);
+  const [blockCapA, setBlockCapA] = useState(30);
+  const [blockCapB, setBlockCapB] = useState(30);
+  const [periods, setPeriods] = useState<Awaited<ReturnType<typeof apiClient.listPeriods>>['periods']>([]);
+  const [blockPeriod, setBlockPeriod] = useState<number | null>(null);
+  const [expressIntake, setExpressIntake] = useState(false);
+  const [expansionReason, setExpansionReason] = useState('');
+  const [expansionCount, setExpansionCount] = useState(5);
 
   const [facultadId, setFacultadId] = useState<number>(1);
   const [escuelaId, setEscuelaId] = useState<number>(1);
@@ -67,6 +76,17 @@ export function AdminDashboardPage() {
     void loadData({ facultadId: 1, escuelaId: 1, serie: null });
   }, []);
 
+  const loadPeriods = async () => {
+    const result = await apiClient.listPeriods();
+    setPeriods(result.periods);
+  };
+
+  useEffect(() => {
+    if (activeTab === 'bloques') {
+      void loadPeriods().catch((err: Error) => setErrorMsg(err.message));
+    }
+  }, [activeTab]);
+
   const currentFaculty = useMemo(
     () => overview?.facultades.find((f) => f.id === facultadId) ?? overview?.facultades[0],
     [overview, facultadId],
@@ -106,6 +126,7 @@ export function AdminDashboardPage() {
     setEscuelaId(nextEscId);
     setPlanId(null);
     setSerieFilter(null);
+    setBlockSeries([]);
     setPlanCourseSearch('');
     void loadData({ facultadId: newFacId, escuelaId: nextEscId, planId: null, serie: null });
   };
@@ -114,6 +135,7 @@ export function AdminDashboardPage() {
     setEscuelaId(newSchoolId);
     setPlanId(null);
     setSerieFilter(null);
+    setBlockSeries([]);
     setPlanCourseSearch('');
     void loadData({ facultadId, escuelaId: newSchoolId, planId: null, serie: null });
   };
@@ -121,6 +143,7 @@ export function AdminDashboardPage() {
   const handlePlanChange = (newPlanId: number) => {
     setPlanId(newPlanId);
     setSerieFilter(null);
+    setBlockSeries([]);
     setPlanCourseSearch('');
     void loadData({ facultadId, escuelaId, planId: newPlanId, serie: null });
   };
@@ -130,15 +153,125 @@ export function AdminDashboardPage() {
     void loadData({ facultadId, escuelaId, planId, serie: newSerie });
   };
 
-  const handleCapacityUpdate = async (seccionId: number, newCap: number) => {
+  const handleCapacityUpdate = async (seccionId: number, currentCap: number, incremento = 5) => {
     setErrorMsg(null);
     setMessage(null);
     try {
-      await apiClient.updateSectionCapacity(seccionId, newCap);
-      setMessage(`Capacidad actualizada a ${newCap} vacantes y caché pública invalidada.`);
+      await apiClient.expandSectionCapacity(seccionId, {
+        incremento,
+        expectedCapacidad: currentCap,
+        motivo: expansionReason,
+      });
+      setMessage(
+        `Capacidad ampliada a ${currentCap + incremento} vacantes (auditada con motivo y caché invalidada).`,
+      );
       await loadData();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No se pudo actualizar vacantes.');
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo ampliar vacantes.');
+    }
+  };
+
+  const handlePrepareBlock = async () => {
+    if (!currentSchool) return;
+    setErrorMsg(null);
+    setMessage(null);
+    try {
+      const series =
+        blockCohorte === 'INGRESANTE'
+          ? [100]
+          : blockSeries.length ? blockSeries : allowedSeries;
+      const res = await apiClient.prepareOfferBlock({
+        periodoId: blockPeriod ?? overview?.periodo.id,
+        escuelaId: currentSchool.id,
+        planId: planId ?? currentSchool.planActivoId,
+        series,
+        cohorte: blockCohorte,
+        capacidadInicialA: blockCapA,
+        capacidadInicialB: blockCapB,
+        publicacionExpresaIngresante: expressIntake,
+      });
+      setMessage(
+        `Bloque preparado: ${res.data.cursosPreparados} curso(s), ${res.data.seccionesAseguradas} secciones A/B listas.`,
+      );
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Error preparando bloque.');
+    }
+  };
+
+  const handlePublishBlock = async () => {
+    if (!currentSchool || !overview) return;
+    setErrorMsg(null);
+    setMessage(null);
+    try {
+      const periodoId = blockPeriod ?? overview.periodo.id;
+      const effectivePlanId = planId ?? currentSchool.planActivoId;
+      const blocks = await apiClient.listOfferBlocks(periodoId, currentSchool.id, effectivePlanId);
+      const series = blockCohorte === 'INGRESANTE' ? [100] : blockSeries.length ? blockSeries
+        : blocks.data.filter((block) => block.cohorte === blockCohorte && block.estado === 'PREPARACION')
+            .map((block) => block.serie);
+      if (!series.length) throw new Error('Prepara al menos una serie antes de habilitar la matrícula.');
+      const res = await apiClient.publishOfferBlocks({
+        periodoId,
+        escuelaId: currentSchool.id,
+        planId: planId ?? currentSchool.planActivoId,
+        series,
+        cohorte: blockCohorte,
+      });
+      setMessage(
+        `Matrícula habilitada en bloque (${res.data.escuelaCodigo}): series ${res.data.seriesPublicadas.join(', ')} (${res.data.totalSeccionesPublicadas} secciones).`,
+      );
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Error publicando bloque.');
+    }
+  };
+
+  const handleCreatePeriod = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      setErrorMsg(null);
+      const response = await apiClient.createPeriod({
+        codigo: String(data.get('codigo')), nombre: String(data.get('nombre')),
+        fechaInicio: String(data.get('fechaInicio')), fechaFin: String(data.get('fechaFin')),
+      });
+      setBlockPeriod(response.data.periodId);
+      await loadPeriods();
+      setMessage('Periodo creado para preparar el cronograma y la oferta.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo crear el periodo.');
+    }
+  };
+
+  const handlePeriodStatus = async (estado: 'ACTIVO' | 'CERRADO') => {
+    const periodoId = blockPeriod ?? overview?.periodo.id;
+    if (!periodoId) return;
+    try {
+      setErrorMsg(null);
+      await apiClient.setPeriodStatus(periodoId, estado);
+      await Promise.all([loadPeriods(), loadData()]);
+      setMessage(estado === 'ACTIVO' ? 'Periodo activado.' : 'Periodo cerrado.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo actualizar el periodo.');
+    }
+  };
+
+  const handleSaveWindow = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const periodoId = blockPeriod ?? overview?.periodo.id;
+    if (!periodoId) return;
+    const data = new FormData(event.currentTarget);
+    try {
+      setErrorMsg(null);
+      await apiClient.saveEnrollmentWindow({
+        periodoId, cohorte: blockCohorte, condicionAcademica: String(data.get('condicion')),
+        inicioIso: `${data.get('inicio')}:00-05:00`, cierreIso: `${data.get('cierre')}:00-05:00`,
+        habilitadaOti: data.has('habilitada'),
+      });
+      setMessage('Turno guardado en hora de Lima.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo guardar el turno.');
     }
   };
 
@@ -149,6 +282,7 @@ export function AdminDashboardPage() {
     try {
       await apiClient.createSection({
         cursoId: Number(secCursoId),
+        periodoId: blockPeriod ?? overview?.periodo.id,
         escuelaId: currentSchool?.id,
         codigoSeccion: secCode,
         docente: secDocente,
@@ -164,7 +298,7 @@ export function AdminDashboardPage() {
           },
         ],
       });
-      setMessage('Sección y horario publicados en la oferta 2025-I.');
+      setMessage('Sección y horario registrados.');
       await loadData();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error creando sección.');
@@ -216,6 +350,7 @@ export function AdminDashboardPage() {
 
   const tabs: Array<{ id: AdminTab; label: string; icon: string; count: number }> = [
     { id: 'secciones', label: 'Secciones y Vacantes', icon: 'event_seat', count: overview.secciones.length },
+    { id: 'bloques', label: 'Apertura en Bloque', icon: 'publish', count: allowedSeries.length },
     { id: 'plan', label: 'Plan de Estudios', icon: 'menu_book', count: overview.cursos.length },
     { id: 'pagos', label: 'Control de Pagos', icon: 'payments', count: overview.pagos.length },
     { id: 'auditoria', label: 'Auditoría', icon: 'history', count: overview.auditoria.length },
@@ -539,6 +674,16 @@ export function AdminDashboardPage() {
                   {overview.secciones.length} sección(es) activas en el filtro actual
                 </span>
               </div>
+              <div className="flex flex-wrap gap-2 text-sm" aria-label="Datos para ampliar una sección llena">
+                <label>Plazas adicionales
+                  <input type="number" min={1} max={200} value={expansionCount}
+                    onChange={(event) => setExpansionCount(Number(event.target.value))} className="block w-20 rounded border p-1" />
+                </label>
+                <label>Motivo de ampliación
+                  <input value={expansionReason} onChange={(event) => setExpansionReason(event.target.value)}
+                    className="block rounded border p-1" maxLength={240} />
+                </label>
+              </div>
             </div>
             <table className="w-full text-left border-collapse text-sm">
               <thead>
@@ -605,14 +750,15 @@ export function AdminDashboardPage() {
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-right">
-                          <button
+                          {isFull && <button
                             type="button"
                             data-testid={`add-vacancies-${s.cursoCodigo}-${s.codigoSeccion}`}
-                            onClick={() => void handleCapacityUpdate(s.id, s.capacidadMaxima + 5)}
-                            className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-xs font-bold transition-colors"
+                            disabled={expansionReason.trim().length < 3 || expansionCount < 1 || expansionCount > 200 || !Number.isInteger(expansionCount)}
+                            onClick={() => void handleCapacityUpdate(s.id, s.capacidadMaxima, expansionCount)}
+                            className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary text-xs font-bold transition-colors disabled:opacity-45"
                           >
-                            +5 Vacantes
-                          </button>
+                            Ampliar vacantes
+                          </button>}
                         </td>
                       </tr>
                     );
@@ -750,6 +896,134 @@ export function AdminDashboardPage() {
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* TAB 1b: APERTURA EN BLOQUE (CU-07 / RN-10, RN-11, RN-12) */}
+      {activeTab === 'bloques' && (
+        <div className="bg-surface-container-lowest rounded-xl p-5 border border-surface-border border-t-2 border-t-secondary shadow-sm flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-text-main">
+                Apertura Conjunta por Bloque — {currentSchool?.nombre}
+              </h2>
+            </div>
+            <label className="text-sm">
+              Periodo del bloque
+              <select className="ml-2 rounded border border-surface-border p-1"
+                value={blockPeriod ?? overview.periodo.id}
+                onChange={(event) => setBlockPeriod(Number(event.target.value))}>
+                {(periods.length ? periods : [overview.periodo]).map((period) => (
+                  <option key={period.id} value={period.id}>{period.codigo} · {period.estado}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <details>
+            <summary className="cursor-pointer font-semibold">Gestionar periodo</summary>
+            <form onSubmit={(event) => void handleCreatePeriod(event)} className="flex flex-wrap items-end gap-2 py-2 text-sm">
+              <label>Código <input name="codigo" className="block rounded border p-1" placeholder="2026-2" required /></label>
+              <label>Nombre <input name="nombre" className="block rounded border p-1" required /></label>
+              <label>Inicio <input name="fechaInicio" type="date" className="block rounded border p-1" required /></label>
+              <label>Fin <input name="fechaFin" type="date" className="block rounded border p-1" required /></label>
+              <button type="submit" className="rounded border px-3 py-1">Crear periodo</button>
+            </form>
+            <div className="flex gap-3 text-sm">
+              <button type="button" className="underline" onClick={() => void handlePeriodStatus('ACTIVO')}>Activar periodo seleccionado</button>
+              <button type="button" className="underline" onClick={() => void handlePeriodStatus('CERRADO')}>Cerrar periodo seleccionado</button>
+            </div>
+          </details>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div>
+              <label className="text-[11px] font-bold text-text-muted block mb-1">Cohorte</label>
+              <select
+                value={blockCohorte}
+                onChange={(e) => setBlockCohorte(e.target.value as 'REGULAR' | 'INGRESANTE')}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold"
+              >
+                <option value="REGULAR">REGULAR (Series por paridad)</option>
+                <option value="INGRESANTE">INGRESANTE (6 cursos Serie 100)</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-text-muted block mb-1">
+                Capacidad inicial Grupo A
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={blockCapA}
+                onChange={(e) => setBlockCapA(Number(e.target.value))}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-text-muted block mb-1">
+                Capacidad inicial Grupo B
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={blockCapB}
+                onChange={(e) => setBlockCapB(Number(e.target.value))}
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-sm"
+              />
+            </div>
+            <fieldset>
+              <legend className="text-[11px] font-bold text-text-muted mb-1">Series del bloque</legend>
+              {blockCohorte === 'INGRESANTE' ? <p className="text-sm">Serie 100</p> : (
+                <div className="flex gap-2 flex-wrap text-sm">
+                  {allowedSeries.map((series) => (
+                    <label key={series} className="flex gap-1 items-center">
+                      <input type="checkbox" checked={blockSeries.includes(series)}
+                        onChange={(event) => setBlockSeries(event.target.checked ? [...blockSeries, series] : blockSeries.filter((value) => value !== series))} />
+                      {series}
+                    </label>
+                  ))}
+                  {blockSeries.length === 0 && <p className="text-xs text-text-muted">Se incluyen todas las series del alcance.</p>}
+                </div>
+              )}
+            </fieldset>
+          </div>
+          {blockCohorte === 'INGRESANTE' && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={expressIntake} onChange={(event) => setExpressIntake(event.target.checked)} />
+              Autorizar cohorte ingresante en semestre par
+            </label>
+          )}
+          <form onSubmit={(event) => void handleSaveWindow(event)} className="flex flex-wrap items-end gap-2 border-t pt-3 text-sm">
+            <label>Turno de la cohorte
+              <select name="condicion" className="block rounded border p-1">
+                <option value="REGULAR">Regular</option>
+                <option value="TERCIO_SUPERIOR">Tercio superior</option>
+                <option value="OBSERVADO">Observado</option>
+              </select>
+            </label>
+            <label>Inicio en Lima <input name="inicio" type="datetime-local" className="block rounded border p-1" required /></label>
+            <label>Cierre en Lima <input name="cierre" type="datetime-local" className="block rounded border p-1" required /></label>
+            <label className="px-1 py-1"><input type="checkbox" name="habilitada" defaultChecked /> Habilitado</label>
+            <button type="submit" className="rounded border px-3 py-1">Guardar turno</button>
+          </form>
+          <div className="flex flex-wrap gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => void handlePrepareBlock()}
+              className="px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-text-main text-xs font-bold flex items-center gap-1.5 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">build</span>
+              <span>1. Preparar Grupos A y B</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handlePublishBlock()}
+              className="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover text-on-primary text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">publish</span>
+              <span>2. Habilitar Matrícula (Publicar Bloque)</span>
+            </button>
+          </div>
         </div>
       )}
 

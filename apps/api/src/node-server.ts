@@ -2,7 +2,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resetSqliteDatabase } from '../../../scripts/db-reset.mjs';
+import { migrateSqliteDatabase, resetSqliteDatabase } from '../../../scripts/db-reset.mjs';
+import { DatabaseSync } from 'node:sqlite';
 import { D1SqliteAdapter } from './db/d1-sqlite-adapter.ts';
 import type { Env } from './db/d1-types.ts';
 import { createWorkerHandler } from './worker.ts';
@@ -10,7 +11,7 @@ import { createWorkerHandler } from './worker.ts';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '../../..');
 const defaultDbPath = resolve(rootDir, 'database/local.sqlite');
-const webDistDir = resolve(rootDir, 'apps/web/dist');
+const webDistDir = resolve(rootDir, process.env.WEB_DIST_PATH || 'apps/web/dist');
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -62,6 +63,14 @@ export function createLocalEnv(dbPath = process.env.DATABASE_PATH || defaultDbPa
   const resolvedDb = resolve(rootDir, dbPath);
   if (!existsSync(resolvedDb)) {
     resetSqliteDatabase(resolvedDb);
+  } else {
+    const db = new DatabaseSync(resolvedDb);
+    try {
+      db.exec('PRAGMA busy_timeout = 5000');
+      migrateSqliteDatabase(db, true);
+    } finally {
+      db.close();
+    }
   }
   const adapter = new D1SqliteAdapter(resolvedDb);
   const env: Env = {

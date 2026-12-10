@@ -117,7 +117,7 @@ export async function getPortalPublicInfo(db: D1Database) {
 }
 
 export async function getInstitutionalStructure(db: D1Database): Promise<FacultyStructureItem[]> {
-  const period = await getActivePeriod(db);
+  const period = await getCurrentOrLatestPeriod(db);
 
   const facultiesRes = await db
     .prepare('SELECT id, codigo, nombre FROM facultades WHERE activa = 1 ORDER BY id ASC')
@@ -125,7 +125,7 @@ export async function getInstitutionalStructure(db: D1Database): Promise<Faculty
 
   const schoolsRes = await db
     .prepare(
-      `SELECT e.id, e.facultad_id, e.codigo, e.nombre, e.prefijo_curso, e.duracion_anios, e.serie_maxima,
+      `SELECT e.id, e.facultad_id, e.codigo, e.codigo_numerico, e.nombre, e.prefijo_curso, e.duracion_anios, e.serie_maxima,
               (SELECT COUNT(*) FROM secciones s WHERE s.escuela_id = e.id AND s.periodo_id = ? AND s.activa = 1) AS total_secciones,
               (SELECT COALESCE(SUM(s.capacidad_maxima - s.vacantes_ocupadas), 0)
                FROM secciones s WHERE s.escuela_id = e.id AND s.periodo_id = ? AND s.activa = 1) AS vacantes_disponibles
@@ -133,11 +133,12 @@ export async function getInstitutionalStructure(db: D1Database): Promise<Faculty
        WHERE e.activa = 1
        ORDER BY e.id ASC`,
     )
-    .bind(period.id, period.id)
+    .bind(period?.id ?? null, period?.id ?? null)
     .all<{
       id: number;
       facultad_id: number;
       codigo: string;
+      codigo_numerico: string | null;
       nombre: string;
       prefijo_curso: string;
       duracion_anios: number;
@@ -192,6 +193,7 @@ export async function getInstitutionalStructure(db: D1Database): Promise<Faculty
       id: s.id,
       facultadId: s.facultad_id,
       codigo: s.codigo,
+      codigoNumerico: s.codigo_numerico,
       nombre: s.nombre,
       prefijoCurso: s.prefijo_curso,
       duracionAnios: s.duracion_anios,
@@ -267,6 +269,7 @@ export async function getOfferingsCatalog(
     planId?: number;
     serie?: number;
     approvedCourseIds?: ReadonlySet<number>;
+    approvedCourseGrades?: ReadonlyMap<number, number>;
     periodoId?: number;
   } = {},
 ): Promise<{ periodo: ActivePeriodRow; courses: OfferingCourse[]; sections: OfferingSection[] }> {
@@ -370,7 +373,9 @@ export async function getOfferingsCatalog(
       codigo: r.codigo,
       nombre: r.nombre,
       notaMinima: r.nota_minima,
-      cumplido: options.approvedCourseIds ? options.approvedCourseIds.has(r.curso_requisito_id) : undefined,
+      cumplido: options.approvedCourseGrades
+        ? (options.approvedCourseGrades.get(r.curso_requisito_id) ?? -1) >= r.nota_minima
+        : options.approvedCourseIds?.has(r.curso_requisito_id),
     });
     prereqsByPlanCourse.set(r.plan_curso_id, list);
   }
@@ -402,9 +407,7 @@ export async function getOfferingsCatalog(
 
   for (const pc of planCoursesRes.results) {
     const requisitos = prereqsByPlanCourse.get(pc.plan_curso_id) ?? [];
-    const cumplePrerrequisitos = options.approvedCourseIds
-      ? requisitos.every((req) => options.approvedCourseIds!.has(req.cursoId))
-      : true;
+    const cumplePrerrequisitos = requisitos.every((req) => req.cumplido !== false);
 
     const rawSections = sectionsByCourse.get(pc.curso_id) ?? [];
     const mappedSections: OfferingSection[] = rawSections.map((s) => ({
@@ -452,24 +455,4 @@ export async function getOfferingsCatalog(
   }
 
   return { periodo: period, courses, sections: flatSections };
-}
-
-export async function getSectionsByIds(
-  db: D1Database,
-  options: { planId: number; approvedCourseIds: ReadonlySet<number>; seccionIds: number[] },
-): Promise<OfferingSection[]> {
-  const catalog = await getOfferingsCatalog(db, {
-    planId: options.planId,
-    approvedCourseIds: options.approvedCourseIds,
-  });
-  const byId = new Map<number, OfferingSection>();
-  for (const sec of catalog.sections) {
-    byId.set(sec.id, sec);
-  }
-  const found: OfferingSection[] = [];
-  for (const id of options.seccionIds) {
-    const sec = byId.get(id);
-    if (sec) found.push(sec);
-  }
-  return found;
 }

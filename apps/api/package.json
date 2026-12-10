@@ -7,7 +7,7 @@
     "dev": "node --watch src/node-server.ts",
     "start": "node src/node-server.ts",
     "dev:cf": "wrangler dev --local --port 8787",
-    "deploy:cf": "wrangler deploy",
+    "deploy:cf": "wrangler deploy --env production",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit"
   },

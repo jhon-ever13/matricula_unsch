@@ -8,7 +8,6 @@ import type { PaymentStatus } from '../shared.ts';
 export function PaymentsPage() {
   const { payment, refreshSession } = useAuth();
   const [updating, setUpdating] = useState(false);
-  const [showSandboxModal, setShowSandboxModal] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const handleSimulate = async (estado: PaymentStatus, pasarela?: string) => {
@@ -18,7 +17,6 @@ export function PaymentsPage() {
       await apiClient.simulatePayment(estado, pasarela);
       await refreshSession();
       setFeedback(`Estado de pago actualizado a ${estado}.`);
-      setShowSandboxModal(false);
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Error al simular pago.');
     } finally {
@@ -36,10 +34,10 @@ export function PaymentsPage() {
               <UnschShield className="h-11 w-11 object-contain" />
               <div>
                 <span className="font-caption uppercase font-bold text-primary tracking-wider">
-                  Tesorería Universitaria • Simulador Académico
+                  Tesorería Universitaria
                 </span>
                 <h1 className="font-headline-md font-bold text-text-main mt-0.5">
-                  Estado de Pago — Semestre 2025-I
+                  Estado de pago {payment?.periodoCodigo}
                 </h1>
               </div>
             </div>
@@ -62,7 +60,7 @@ export function PaymentsPage() {
             <div className="p-3 rounded-lg bg-surface-container-low">
               <span className="text-xs text-text-muted">Concepto</span>
               <p className="font-semibold text-text-main">
-                {payment?.concepto ?? 'Derecho de Matrícula Regular Pregrado 2025-I'}
+                {payment?.concepto ?? 'Derecho de matrícula'}
               </p>
             </div>
             <div className="p-3 rounded-lg bg-surface-container-low">
@@ -80,7 +78,7 @@ export function PaymentsPage() {
             <div className="p-3 rounded-lg bg-surface-container-low">
               <span className="text-xs text-text-muted">Pasarela / Canal</span>
               <p className="font-semibold text-text-main">
-                {payment?.pasarela ?? 'SIMULADOR_BN_IZIPAY'}
+                {payment?.pasarela ?? 'Por consultar'}
               </p>
             </div>
           </div>
@@ -91,15 +89,10 @@ export function PaymentsPage() {
             </div>
           )}
 
-          <div className="mt-6 pt-4 border-t border-surface-border">
+          {payment?.simulacionDisponible ? <div className="mt-6 pt-4 border-t border-surface-border">
             <p className="font-label-md font-bold text-text-main mb-2">
               Simulador de Estados de Pago (Pruebas de Reglas Académicas)
             </p>
-            <p className="font-body-sm text-text-muted mb-4">
-              Este módulo utiliza el puerto <code>PaymentGatewayPort</code> para demostrar el
-              bloqueo con pago pendiente/rechazado y la habilitación automática con pago aprobado.
-            </p>
-
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
@@ -126,15 +119,8 @@ export function PaymentsPage() {
               >
                 Simular RECHAZADO
               </button>
-              <button
-                type="button"
-                onClick={() => setShowSandboxModal(true)}
-                className="px-4 py-2 rounded-lg border border-primary text-primary hover:bg-primary/5 text-sm font-bold"
-              >
-                Abrir Adaptador Izipay Sandbox
-              </button>
             </div>
-          </div>
+          </div> : <button type="button" className="mt-4 text-sm underline" onClick={() => void refreshSession()}>Consultar estado del pago</button>}
 
           {payment?.estado === 'APROBADO' && (
             <div className="mt-5 flex justify-end">
@@ -148,52 +134,6 @@ export function PaymentsPage() {
           )}
         </div>
 
-        {showSandboxModal && (
-          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-            <div className="bg-surface-container-lowest rounded-xl max-w-md w-full p-space-lg shadow-2xl border border-surface-border">
-              <div className="flex items-center justify-between border-b border-surface-border pb-3">
-                <div>
-                  <h2 className="font-title-md font-bold text-primary">
-                    Simulador Pasarela Izipay Sandbox
-                  </h2>
-                  <p className="text-xs text-text-muted mt-0.5">
-                    Simulación académica sin cobros reales
-                  </p>
-                </div>
-                <span className="px-2 py-0.5 rounded bg-unsch-amber-bg text-state-warning text-[10px] font-bold">
-                  SANDBOX
-                </span>
-              </div>
-              <div className="mt-4 space-y-3 text-sm">
-                <div className="p-3 rounded-lg bg-surface-container-low">
-                  <p className="text-xs text-text-muted">Tarjeta de prueba</p>
-                  <p className="font-mono font-semibold">4551 •••• •••• 0004 (Sandbox)</p>
-                </div>
-                <div className="p-3 rounded-lg bg-surface-container-low">
-                  <p className="text-xs text-text-muted">Monto a autorizar</p>
-                  <p className="font-bold text-primary">S/ 120.00 PEN</p>
-                </div>
-              </div>
-              <div className="mt-5 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowSandboxModal(false)}
-                  className="px-4 py-2 rounded-lg bg-surface-container text-sm font-semibold"
-                >
-                  Cerrar
-                </button>
-                <button
-                  type="button"
-                  disabled={updating}
-                  onClick={() => handleSimulate('APROBADO', 'IZIPAY_SANDBOX_SIM')}
-                  className="px-4 py-2 rounded-lg bg-primary-container text-on-primary text-sm font-bold"
-                >
-                  Autorizar Pago Sandbox
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </>
   );

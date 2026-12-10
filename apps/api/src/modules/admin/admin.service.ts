@@ -1,4 +1,4 @@
-import type { D1Database } from '../../db/d1-types.ts';
+import type { D1Database, D1PreparedStatement } from '../../db/d1-types.ts';
 import type {
   AdminOverview,
   AuditLogEntry,
@@ -14,6 +14,7 @@ import { recordAudit } from '../audit/audit.service.ts';
 import type { SelectiveCacheService } from '../cache/cache.service.ts';
 import {
   getActivePeriod,
+  getCurrentOrLatestPeriod,
   getInstitutionalStructure,
   getOfferingsCatalog,
 } from '../catalog/offerings.service.ts';
@@ -27,7 +28,8 @@ export async function getAdminOverview(
     serie?: number | null;
   } = {},
 ): Promise<AdminOverview> {
-  const period = await getActivePeriod(db);
+  const period = await getCurrentOrLatestPeriod(db);
+  if (!period) throw new Error('No existe un periodo académico configurado.');
   const facultades = await getInstitutionalStructure(db);
 
   let selectedFacultadId: number | null = filters.facultadId ?? null;
@@ -336,7 +338,13 @@ export async function createSectionAdmin(
   cache: SelectiveCacheService,
   params: { usuarioId: number; input: CreateSectionInput; clientIp: string },
 ): Promise<{ ok: true; seccionId: number } | { ok: false; status: number; code: string; message: string }> {
-  const period = await getActivePeriod(db);
+  const period = params.input.periodoId
+    ? await db.prepare('SELECT id, codigo, estado FROM periodos_academicos WHERE id = ?')
+        .bind(params.input.periodoId).first<{ id: number; codigo: string; estado: string }>()
+    : await getCurrentOrLatestPeriod(db);
+  if (!period || period.estado === 'CERRADO') {
+    return { ok: false, status: 409, code: 'PERIODO_NO_DISPONIBLE', message: 'Selecciona un periodo que admita preparar secciones.' };
+  }
   const course = await db
     .prepare('SELECT id, codigo FROM cursos WHERE id = ? LIMIT 1')
     .bind(params.input.cursoId)
@@ -346,21 +354,22 @@ export async function createSectionAdmin(
     return { ok: false, status: 404, code: 'CURSO_NO_ENCONTRADO', message: 'El curso no existe.' };
   }
 
-  let escuelaId = params.input.escuelaId ?? null;
-  if (!escuelaId) {
-    const owner = await db
+  const owner = await db
       .prepare(
         `SELECT p.escuela_id
          FROM plan_cursos pc
          JOIN planes_estudio pe ON pe.id = pc.plan_id
          JOIN programas p ON p.id = pe.programa_id
-         WHERE pc.curso_id = ?
+         WHERE pc.curso_id = ? AND pe.activo = 1 AND (? IS NULL OR p.escuela_id = ?)
+         ORDER BY pe.id
          LIMIT 1`,
       )
-      .bind(params.input.cursoId)
+      .bind(params.input.cursoId, params.input.escuelaId ?? null, params.input.escuelaId ?? null)
       .first<{ escuela_id: number }>();
-    escuelaId = owner?.escuela_id ?? 1;
+  if (!owner) {
+    return { ok: false, status: 422, code: 'CURSO_FUERA_DE_MALLA', message: 'El curso debe pertenecer a una malla vigente de la escuela.' };
   }
+  const escuelaId = owner.escuela_id;
 
   const dup = await db
     .prepare(
@@ -378,10 +387,10 @@ export async function createSectionAdmin(
     };
   }
 
-  const res = await db
+  const insertSection = db
     .prepare(
       `INSERT INTO secciones (curso_id, periodo_id, escuela_id, codigo_seccion, docente, aula, capacidad_maxima, vacantes_ocupadas, activa)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
     )
     .bind(
       params.input.cursoId,
@@ -391,31 +400,35 @@ export async function createSectionAdmin(
       params.input.docente,
       params.input.aula,
       params.input.capacidadMaxima,
-    )
-    .run();
-
-  const seccionId = res.meta.last_row_id;
+      period.estado === 'ACTIVO' ? 1 : 0,
+    );
+  const lookup = 'SELECT id FROM secciones WHERE curso_id = ? AND periodo_id = ? AND escuela_id = ? AND codigo_seccion = ?';
+  const scope = [params.input.cursoId, period.id, escuelaId, params.input.codigoSeccion];
 
   const scheduleStatements = params.input.horarios.map((h) =>
     db
       .prepare(
         `INSERT INTO horarios (seccion_id, dia_semana, hora_inicio, hora_fin, tipo_sesion, aula_detalle)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+         VALUES ((${lookup}), ?, ?, ?, ?, ?)`,
       )
-      .bind(seccionId, h.diaSemana, h.horaInicio, h.horaFin, h.tipoSesion, h.aulaDetalle),
+      .bind(...scope, h.diaSemana, h.horaInicio, h.horaFin, h.tipoSesion, h.aulaDetalle),
   );
 
-  await db.batch(scheduleStatements);
-
-  await recordAudit(db, {
-    usuarioId: params.usuarioId,
-    accion: 'CREAR_SECCION',
-    entidad: 'secciones',
-    entidadId: String(seccionId),
-    resultado: 'EXITO',
-    detalle: { curso: course.codigo, seccion: params.input.codigoSeccion, capacidad: params.input.capacidadMaxima },
-    ipOrigen: params.clientIp,
-  });
+  const audit = db.prepare(
+    `INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+     VALUES (?, 'CREAR_SECCION', 'secciones', CAST((${lookup}) AS TEXT), 'EXITO', ?, ?)`,
+  ).bind(params.usuarioId, ...scope,
+    JSON.stringify({ curso: course.codigo, seccion: params.input.codigoSeccion, capacidad: params.input.capacidadMaxima }),
+    params.clientIp);
+  let seccionId: number;
+  try {
+    const [inserted] = await db.batch([insertSection, ...scheduleStatements, audit]);
+    if (!inserted) throw new Error('La sección no pudo registrarse.');
+    seccionId = inserted.meta.last_row_id;
+  } catch (error) {
+    if (!String(error).includes('UNIQUE constraint failed: secciones.')) throw error;
+    return { ok: false, status: 409, code: 'SECCION_DUPLICADA', message: 'La sección ya existe en el periodo y escuela.' };
+  }
 
   cache.invalidateOfferingsCache();
   return { ok: true, seccionId };
@@ -445,6 +458,9 @@ export async function updateSectionCapacityAdmin(
       code: 'CAPACIDAD_MENOR_OCUPADAS',
       message: `No puedes reducir la capacidad a ${params.capacidadMaxima} porque ya existen ${existing.vacantes_ocupadas} vacantes ocupadas.`,
     };
+  }
+  if (existing.vacantes_ocupadas === existing.capacidad_maxima && params.capacidadMaxima > existing.capacidad_maxima) {
+    return { ok: false, status: 422, code: 'MOTIVO_REQUERIDO', message: 'Usa la ampliación con motivo para una sección llena.' };
   }
 
   const upd = await db
@@ -677,8 +693,8 @@ export async function createPeriodAdmin(
 > {
   const codigo = params.codigo.trim().toUpperCase();
   const nombre = params.nombre.trim();
-  if (codigo.length < 4 || nombre.length < 4) {
-    return { ok: false, status: 400, code: 'VALIDACION_PERIODO', message: 'Código y nombre del periodo son obligatorios.' };
+  if (!/^\d{4}-(?:[012]|I|II|V)$/.test(codigo) || nombre.length < 4) {
+    return { ok: false, status: 400, code: 'VALIDACION_PERIODO', message: 'Ingresa un código de periodo válido, como 2026-2, y su nombre.' };
   }
   if (!params.fechaInicio || !params.fechaFin || params.fechaInicio >= params.fechaFin) {
     return { ok: false, status: 400, code: 'FECHAS_INVALIDAS', message: 'La fecha de inicio debe ser anterior a la fecha de fin.' };
@@ -753,27 +769,26 @@ export async function updatePeriodStatusAdmin(
     };
   }
 
+  const statements: D1PreparedStatement[] = [];
   if (params.estado === 'ACTIVO') {
-    await db
-      .prepare(`UPDATE periodos_academicos SET estado = 'CERRADO' WHERE estado = 'ACTIVO' AND id != ?`)
-      .bind(params.periodId)
-      .run();
+    statements.push(db.prepare(
+      "UPDATE periodos_academicos SET estado = 'CERRADO' WHERE estado = 'ACTIVO' AND id <> ?",
+    ).bind(params.periodId));
   }
-
-  await db
-    .prepare('UPDATE periodos_academicos SET estado = ? WHERE id = ?')
-    .bind(params.estado, params.periodId)
-    .run();
-
-  await recordAudit(db, {
-    usuarioId: params.usuarioId,
-    accion: 'CAMBIAR_ESTADO_PERIODO',
-    entidad: 'periodos_academicos',
-    entidadId: current.codigo,
-    resultado: 'EXITO',
-    detalle: { anterior: current.estado, posterior: params.estado },
-    ipOrigen: params.clientIp,
-  });
+  statements.push(
+    db.prepare(`UPDATE periodos_academicos SET estado = CASE WHEN estado = ? THEN ? ELSE NULL END
+      WHERE id = ?`).bind(current.estado, params.estado, params.periodId),
+    db.prepare(
+      `INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+       VALUES (?, 'CAMBIAR_ESTADO_PERIODO', 'periodos_academicos', ?, 'EXITO', ?, ?)`,
+    ).bind(params.usuarioId, current.codigo, JSON.stringify({ anterior: current.estado, posterior: params.estado }), params.clientIp),
+  );
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    if (!String(error).includes('periodos_academicos.estado')) throw error;
+    return { ok: false, status: 409, code: 'PERIODO_DESACTUALIZADO', message: 'El estado del periodo cambió. Actualiza los datos.' };
+  }
 
   cache.clearAll();
   return { ok: true, periodId: params.periodId, anterior: current.estado, nuevo: params.estado };
@@ -833,7 +848,9 @@ export async function upsertWindowAdmin(
 > {
   const startMs = Date.parse(params.inicioIso);
   const endMs = Date.parse(params.cierreIso);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) {
+  const limaDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?-05:00$/;
+  if (!limaDateTime.test(params.inicioIso) || !limaDateTime.test(params.cierreIso) ||
+    !Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) {
     return {
       ok: false,
       status: 400,
@@ -931,61 +948,924 @@ export async function createPolicyAdmin(
   | { ok: true; policyId: number; version: number; maxCreditos: number }
   | { ok: false; status: number; code: string; message: string }
 > {
-  if (!Number.isInteger(params.maxCreditos) || params.maxCreditos < 1 || params.maxCreditos > 30) {
+  const ceiling = params.condicionAcademica === 'TERCIO_SUPERIOR' ? 26 : 22;
+  if (!Number.isInteger(params.maxCreditos) || params.maxCreditos < 1 || params.maxCreditos > ceiling) {
     return {
       ok: false,
       status: 400,
       code: 'POLITICA_CREDITOS_INVALIDA',
-      message: 'maxCreditos debe ser un entero entre 1 y 30.',
+      message: `El tope debe ser un entero entre 1 y ${ceiling} créditos.`,
     };
   }
-  const period = params.periodoId ? { id: params.periodoId } : await getActivePeriod(db);
+  const period = params.periodoId
+    ? await db.prepare('SELECT id, estado FROM periodos_academicos WHERE id = ?')
+        .bind(params.periodoId).first<{ id: number; estado: string }>()
+    : await getCurrentOrLatestPeriod(db);
+  if (!period) return { ok: false, status: 404, code: 'PERIODO_NO_ENCONTRADO', message: 'Periodo académico no encontrado.' };
+  if (period.estado === 'CERRADO') {
+    return { ok: false, status: 409, code: 'PERIODO_CERRADO', message: 'El periodo cerrado conserva sus políticas.' };
+  }
   const planId = params.planId ?? null;
 
-  const latest = await db
-    .prepare(
-      `SELECT COALESCE(MAX(version), 0) AS max_ver
-       FROM politicas_academicas
-       WHERE periodo_id = ? AND condicion_academica = ? AND ((plan_id IS NULL AND ? IS NULL) OR plan_id = ?)`,
-    )
-    .bind(period.id, params.condicionAcademica, planId, planId)
-    .first<{ max_ver: number }>();
-
-  const nextVersion = (latest?.max_ver ?? 0) + 1;
-
-  await db
-    .prepare(
-      `UPDATE politicas_academicas
-       SET vigente = 0
-       WHERE periodo_id = ? AND condicion_academica = ? AND ((plan_id IS NULL AND ? IS NULL) OR plan_id = ?)`,
-    )
-    .bind(period.id, params.condicionAcademica, planId, planId)
-    .run();
-
-  const ins = await db
-    .prepare(
+  const scope = 'periodo_id = ? AND condicion_academica = ? AND plan_id IS ?';
+  const bindings = [period.id, params.condicionAcademica, planId];
+  const [, , result] = await db.batch<{ id: number; version: number }>([
+    db.prepare(`UPDATE politicas_academicas SET vigente = 0 WHERE ${scope} AND vigente = 1`).bind(...bindings),
+    db.prepare(
       `INSERT INTO politicas_academicas (periodo_id, plan_id, condicion_academica, max_creditos, version, vigente)
-       VALUES (?, ?, ?, ?, ?, 1)`,
+       SELECT ?, ?, ?, ?, COALESCE(MAX(version), 0) + 1, 1 FROM politicas_academicas WHERE ${scope}`,
+    ).bind(period.id, planId, params.condicionAcademica, params.maxCreditos, ...bindings),
+    db.prepare(`SELECT id, version FROM politicas_academicas WHERE ${scope} AND vigente = 1 ORDER BY id DESC LIMIT 1`)
+      .bind(...bindings),
+    db.prepare(
+      `INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+       SELECT ?, 'PUBLICAR_POLITICA_ACADEMICA', 'politicas_academicas', CAST(id AS TEXT), 'EXITO',
+         json_object('periodoId', periodo_id, 'planId', plan_id, 'condicionAcademica', condicion_academica,
+                     'maxCreditos', max_creditos, 'version', version), ?
+       FROM politicas_academicas WHERE ${scope} AND vigente = 1 ORDER BY id DESC LIMIT 1`,
+    ).bind(params.usuarioId, params.clientIp, ...bindings),
+  ]);
+  const policy = result?.results[0];
+  if (!policy) throw new Error('No se pudo recuperar la versión publicada.');
+  return { ok: true, policyId: policy.id, version: policy.version, maxCreditos: params.maxCreditos };
+}
+
+/**
+ * Deduce la paridad del periodo academico a partir de su codigo (ej. 2025-I -> IMPAR, 2026-2 -> PAR).
+ */
+export function inferPeriodParity(periodCode: string): SemesterParity {
+  const upper = periodCode.trim().toUpperCase();
+  if (upper.endsWith('-II') || upper.endsWith('-2') || upper.endsWith('PAR')) {
+    return 'PAR';
+  }
+  return 'IMPAR';
+}
+
+/**
+ * RN-10 / CU-07: Listar bloques de oferta preparados o publicados por escuela y plan
+ */
+export async function listOfferBlocksAdmin(
+  db: D1Database,
+  params: { periodoId?: number | null; escuelaId: number; planId: number },
+) {
+  const period = params.periodoId
+    ? await db
+        .prepare('SELECT id, codigo, nombre, estado FROM periodos_academicos WHERE id = ? LIMIT 1')
+        .bind(params.periodoId)
+        .first<{ id: number; codigo: string; nombre: string; estado: string }>()
+    : await getActivePeriod(db);
+
+  if (!period) return { periodo: null, blocks: [] };
+
+  const res = await db
+    .prepare(
+      `SELECT id, periodo_id, escuela_id, plan_id, serie, paridad_semestre, cohorte, estado,
+              electivos_ids_json, version, publicado_at, updated_at
+       FROM bloques_oferta
+       WHERE periodo_id = ? AND escuela_id = ? AND plan_id = ?
+       ORDER BY serie ASC, cohorte ASC`,
     )
-    .bind(period.id, planId, params.condicionAcademica, params.maxCreditos, nextVersion)
-    .run();
+    .bind(period.id, params.escuelaId, params.planId)
+    .all<{
+      id: number;
+      periodo_id: number;
+      escuela_id: number;
+      plan_id: number;
+      serie: CourseSeries;
+      paridad_semestre: SemesterParity;
+      cohorte: 'REGULAR' | 'INGRESANTE';
+      estado: 'PREPARACION' | 'PUBLICADO' | 'CERRADO';
+      electivos_ids_json: string;
+      version: number;
+      publicado_at: string | null;
+      updated_at: string;
+    }>();
 
-  const policyId = Number(ins.meta.last_row_id);
-  await recordAudit(db, {
-    usuarioId: params.usuarioId,
-    accion: 'PUBLICAR_POLITICA_ACADEMICA',
-    entidad: 'politicas_academicas',
-    entidadId: String(policyId),
-    resultado: 'EXITO',
-    detalle: {
-      periodoId: period.id,
-      planId,
-      condicionAcademica: params.condicionAcademica,
-      maxCreditos: params.maxCreditos,
-      version: nextVersion,
-    },
-    ipOrigen: params.clientIp,
-  });
+  return {
+    periodo: period,
+    blocks: res.results.map((r) => ({
+      id: r.id,
+      periodoId: r.periodo_id,
+      escuelaId: r.escuela_id,
+      planId: r.plan_id,
+      serie: r.serie,
+      paridadSemestre: r.paridad_semestre,
+      cohorte: r.cohorte,
+      estado: r.estado,
+      electivosIds: JSON.parse(r.electivos_ids_json || '[]') as number[],
+      version: r.version,
+      publicadoAt: r.publicado_at,
+      updatedAt: r.updated_at,
+    })),
+  };
+}
 
-  return { ok: true, policyId, version: nextVersion, maxCreditos: params.maxCreditos };
+/**
+ * RN-11 & RN-12 / CU-08 (CA-13, CA-14):
+ * Prepara de forma idempotente un bloque de oferta por escuela/plan/series creando grupos A y B
+ * con horarios y capacidades iniciales independientes, validando:
+ * - Ingresantes (serie 100): exactamente 6 cursos de primer ciclo sin electivos; requiere publicacion expresa en semestre par.
+ * - Series superiores (200..700): obligatorios de la paridad + hasta 2 electivos maximo por serie y malla.
+ */
+export async function prepareOfferBlockAdmin(
+  db: D1Database,
+  params: {
+    usuarioId: number;
+    periodoId?: number;
+    escuelaId: number;
+    planId: number;
+    series: number[];
+    paridadSemestre?: SemesterParity;
+    cohorte?: 'REGULAR' | 'INGRESANTE';
+    capacidadInicialA?: number;
+    capacidadInicialB?: number;
+    electivosPorSerie?: Record<number, number[]>;
+    publicacionExpresaIngresante?: boolean;
+    requestId?: string;
+    clientIp: string;
+  },
+): Promise<
+  | {
+      ok: true;
+      periodoId: number;
+      paridadSemestre: SemesterParity;
+      seriesPreparadas: number[];
+      cursosPreparados: number;
+      seccionesAseguradas: number;
+    }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const period = params.periodoId
+    ? await db
+        .prepare('SELECT id, codigo, nombre, estado FROM periodos_academicos WHERE id = ? LIMIT 1')
+        .bind(params.periodoId)
+        .first<{ id: number; codigo: string; nombre: string; estado: string }>()
+    : await getActivePeriod(db);
+
+  if (!period) {
+    return { ok: false, status: 404, code: 'PERIODO_NO_ENCONTRADO', message: 'Periodo académico no encontrado.' };
+  }
+
+  const school = await db
+    .prepare('SELECT id, codigo, nombre, serie_maxima FROM escuelas WHERE id = ? AND activa = 1 LIMIT 1')
+    .bind(params.escuelaId)
+    .first<{ id: number; codigo: string; nombre: string; serie_maxima: number }>();
+
+  if (!school) {
+    return { ok: false, status: 404, code: 'ESCUELA_NO_ENCONTRADA', message: 'Escuela profesional no encontrada.' };
+  }
+
+  const capA = params.capacidadInicialA ?? 30;
+  const capB = params.capacidadInicialB ?? 30;
+  if (!Number.isInteger(capA) || capA < 1 || capA > 200 || !Number.isInteger(capB) || capB < 1 || capB > 200) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'CAPACIDAD_INVALIDA',
+      message: 'Las capacidades iniciales para los grupos A y B deben ser enteros entre 1 y 200.',
+    };
+  }
+
+  const validPlan = await db.prepare(
+    `SELECT pe.id FROM planes_estudio pe JOIN programas p ON p.id = pe.programa_id
+     WHERE pe.id = ? AND p.escuela_id = ? AND pe.activo = 1`,
+  ).bind(params.planId, school.id).first<{ id: number }>();
+  if (!validPlan || period.estado === 'CERRADO') {
+    return { ok: false, status: 422, code: 'BLOQUE_INVALIDO', message: 'El plan debe estar vigente en la escuela y el periodo debe admitir cambios.' };
+  }
+
+  const uniqueSeries = Array.from(new Set(params.series));
+  if (!uniqueSeries.length || uniqueSeries.some((serie) =>
+    ![100, 200, 300, 400, 500, 600, 700].includes(serie) || serie > school.serie_maxima
+  )) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'SERIES_INVALIDAS',
+      message: `Debes seleccionar al menos una serie válida (100 a ${school.serie_maxima}).`,
+    };
+  }
+
+  const paridad: SemesterParity = params.paridadSemestre ?? inferPeriodParity(period.codigo);
+  const cohorte = params.cohorte ?? 'REGULAR';
+  if (cohorte === 'INGRESANTE' && (uniqueSeries.length !== 1 || uniqueSeries[0] !== 100)) {
+    return { ok: false, status: 422, code: 'SERIES_INVALIDAS', message: 'La cohorte ingresante corresponde a la serie 100.' };
+  }
+  const electivosMap = params.electivosPorSerie ?? {};
+  if (paridad !== inferPeriodParity(period.codigo)) {
+    return { ok: false, status: 422, code: 'PARIDAD_INCORRECTA', message: 'La paridad del bloque debe coincidir con el periodo académico.' };
+  }
+
+  // Validar composicion RN-11 antes de escribir
+  const coursesToPrepare: Array<{ serie: number; cursoId: number; codigo: string }> = [];
+  const resolvedElectivesBySerie = new Map<number, number[]>();
+
+  for (const serie of uniqueSeries) {
+    const requestedElectives = electivosMap[serie] ?? [];
+
+    if (cohorte === 'INGRESANTE' && serie === 100) {
+      if (paridad === 'PAR' && !params.publicacionExpresaIngresante) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'INGRESANTE_SEMESTRE_PAR_REQUIERE_PUBLICACION_EXPRESA',
+          message: 'Una cohorte ingresante en semestre par requiere publicación expresa de OTI (RN-11).',
+        };
+      }
+      if (requestedElectives.length > 0) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'INGRESANTE_SIN_ELECTIVOS',
+          message: 'Los ingresantes de Serie 100 solo cursan los seis cursos obligatorios de primer ciclo, sin electivos (RN-11).',
+        };
+      }
+
+      const firstCycleRes = await db
+        .prepare(
+          `SELECT pc.curso_id, c.codigo
+           FROM plan_cursos pc
+           JOIN cursos c ON c.id = pc.curso_id
+           WHERE pc.plan_id = ? AND pc.ciclo = 1 AND pc.serie = 100 AND pc.tipo = 'OBLIGATORIO' AND c.activo = 1
+           ORDER BY pc.id ASC`,
+        )
+        .bind(params.planId)
+        .all<{ curso_id: number; codigo: string }>();
+
+      if (firstCycleRes.results.length !== 6) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'CURSOS_PRIMER_CICLO_INVALIDOS',
+          message: 'El plan debe tener exactamente seis cursos obligatorios activos de primer ciclo.',
+        };
+      }
+      for (const r of firstCycleRes.results) {
+        coursesToPrepare.push({ serie, cursoId: r.curso_id, codigo: r.codigo });
+      }
+      resolvedElectivesBySerie.set(serie, []);
+      continue;
+    }
+
+    // Series superiores o regulares: validar tope de 2 electivos por serie y malla (RN-11 / CA-13)
+    if (requestedElectives.length > 2) {
+      return {
+        ok: false,
+        status: 422,
+        code: 'EXCESO_ELECTIVOS',
+        message: `La Serie ${serie} excede el máximo de 2 electivos permitidos por serie y malla (RN-11).`,
+      };
+    }
+
+    const obligRes = await db
+      .prepare(
+        `SELECT pc.curso_id, c.codigo
+         FROM plan_cursos pc
+         JOIN cursos c ON c.id = pc.curso_id
+         WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'OBLIGATORIO' AND c.activo = 1
+         ORDER BY pc.id ASC`,
+      )
+      .bind(params.planId, serie, paridad)
+      .all<{ curso_id: number; codigo: string }>();
+
+    for (const r of obligRes.results) {
+      coursesToPrepare.push({ serie, cursoId: r.curso_id, codigo: r.codigo });
+    }
+
+    let selectedElectives: Array<{ curso_id: number; codigo: string }> = [];
+    if (requestedElectives.length > 0) {
+      const placeholders = requestedElectives.map(() => '?').join(',');
+      const elRes = await db
+        .prepare(
+          `SELECT pc.curso_id, c.codigo
+           FROM plan_cursos pc
+           JOIN cursos c ON c.id = pc.curso_id
+           WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'ELECTIVO' AND c.activo = 1 AND pc.curso_id IN (${placeholders})`,
+        )
+        .bind(params.planId, serie, paridad, ...requestedElectives)
+        .all<{ curso_id: number; codigo: string }>();
+      selectedElectives = elRes.results;
+      if (serie < 200 || selectedElectives.length !== requestedElectives.length) {
+        return { ok: false, status: 422, code: 'ELECTIVOS_INVALIDOS', message: 'Los electivos deben pertenecer a la serie, paridad y malla del bloque.' };
+      }
+    } else if (serie >= 200 && !(serie in electivosMap)) {
+      const elRes = await db
+        .prepare(
+          `SELECT pc.curso_id, c.codigo
+           FROM plan_cursos pc
+           JOIN cursos c ON c.id = pc.curso_id
+           WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'ELECTIVO' AND c.activo = 1
+           ORDER BY pc.id ASC
+           LIMIT 2`,
+        )
+        .bind(params.planId, serie, paridad)
+        .all<{ curso_id: number; codigo: string }>();
+      selectedElectives = elRes.results;
+    }
+
+    if (!obligRes.results.length && !selectedElectives.length) {
+      return { ok: false, status: 422, code: 'BLOQUE_SIN_CURSOS', message: `La serie ${serie} carece de cursos activos para el periodo.` };
+    }
+    for (const el of selectedElectives) {
+      coursesToPrepare.push({ serie, cursoId: el.curso_id, codigo: el.codigo });
+    }
+    resolvedElectivesBySerie.set(
+      serie,
+      selectedElectives.map((e) => e.curso_id),
+    );
+  }
+
+  const existingBlocks = await db.prepare(
+    `SELECT serie, paridad_semestre, electivos_ids_json
+     FROM bloques_oferta WHERE periodo_id = ? AND escuela_id = ? AND plan_id = ?
+       AND cohorte = ? AND estado = 'PUBLICADO'`,
+  ).bind(period.id, school.id, params.planId, cohorte)
+    .all<{ serie: number; paridad_semestre: SemesterParity; electivos_ids_json: string }>();
+  for (const block of existingBlocks.results) {
+    const electives = resolvedElectivesBySerie.get(block.serie);
+    if (electives && (block.paridad_semestre !== paridad ||
+      JSON.stringify([...electives].sort((a, b) => a - b)) !==
+        JSON.stringify((JSON.parse(block.electivos_ids_json) as number[]).sort((a, b) => a - b)))) {
+      return { ok: false, status: 409, code: 'BLOQUE_YA_PUBLICADO', message: 'La composición de un bloque publicado ya está vigente.' };
+    }
+  }
+
+  // Crear de forma idempotente los grupos A y B con horarios y capacidades independientes (RN-12 / CA-14)
+  const statements: D1PreparedStatement[] = [];
+  const sectionsEnsured = coursesToPrepare.length * 2;
+  const daysA = ['LUNES', 'MIERCOLES', 'VIERNES'] as const;
+  const daysB = ['MARTES', 'JUEVES', 'SABADO'] as const;
+
+  for (let idx = 0; idx < coursesToPrepare.length; idx++) {
+    const item = coursesToPrepare[idx]!;
+    const groups = [
+      {
+        code: 'A',
+        cap: capA,
+        docente: `Docente Titular A — ${school.codigo}`,
+        aula: `Pab. ${school.codigo} ${item.serie / 100}01`,
+        dia: daysA[idx % daysA.length]!,
+        hi: `${String(8 + (idx % 4) * 2).padStart(2, '0')}:00`,
+        hf: `${String(10 + (idx % 4) * 2).padStart(2, '0')}:00`,
+      },
+      {
+        code: 'B',
+        cap: capB,
+        docente: `Docente Titular B — ${school.codigo}`,
+        aula: `Pab. ${school.codigo} ${item.serie / 100}02`,
+        dia: daysB[idx % daysB.length]!,
+        hi: `${String(8 + (idx % 4) * 2).padStart(2, '0')}:00`,
+        hf: `${String(10 + (idx % 4) * 2).padStart(2, '0')}:00`,
+      },
+    ];
+
+    for (const g of groups) {
+      statements.push(
+        db.prepare(
+          `INSERT INTO secciones (curso_id, periodo_id, escuela_id, codigo_seccion, docente, aula, capacidad_maxima, vacantes_ocupadas, activa)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)
+          ON CONFLICT(curso_id, periodo_id, escuela_id, codigo_seccion) DO NOTHING`,
+        ).bind(item.cursoId, period.id, school.id, g.code, g.docente, g.aula, g.cap),
+        db.prepare(
+          `INSERT INTO horarios (seccion_id, dia_semana, hora_inicio, hora_fin, tipo_sesion, aula_detalle)
+           SELECT s.id, ?, ?, ?, 'TEORIA', ? FROM secciones s
+           WHERE s.curso_id = ? AND s.periodo_id = ? AND s.escuela_id = ? AND s.codigo_seccion = ?
+             AND NOT EXISTS (SELECT 1 FROM horarios h WHERE h.seccion_id = s.id)`,
+        ).bind(g.dia, g.hi, g.hf, g.aula, item.cursoId, period.id, school.id, g.code),
+      );
+    }
+  }
+
+  for (const serie of uniqueSeries) {
+    const electives = JSON.stringify(resolvedElectivesBySerie.get(serie) ?? []);
+    statements.push(db.prepare(
+      `INSERT INTO bloques_oferta (periodo_id, escuela_id, plan_id, serie, paridad_semestre, cohorte, estado, electivos_ids_json)
+       VALUES (?, ?, ?, ?, ?, ?, 'PREPARACION', ?)
+       ON CONFLICT(periodo_id, escuela_id, plan_id, serie, cohorte)
+       DO UPDATE SET paridad_semestre = excluded.paridad_semestre,
+                     electivos_ids_json = excluded.electivos_ids_json,
+                     version = bloques_oferta.version + 1,
+                     updated_at = datetime('now')
+       WHERE bloques_oferta.estado <> 'PUBLICADO'`,
+    ).bind(period.id, school.id, params.planId, serie, paridad, cohorte, electives));
+  }
+
+  statements.push(db.prepare(
+    `INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+     VALUES (?, 'PREPARAR_BLOQUE_OFERTA', 'bloques_oferta', ?, 'EXITO', ?, ?)`,
+  ).bind(params.usuarioId, `${school.codigo}:${period.codigo}:${uniqueSeries.join(',')}`,
+    JSON.stringify({ escuelaId: school.id, periodoId: period.id, planId: params.planId,
+      series: uniqueSeries, paridadSemestre: paridad, cohorte, cursosPreparados: coursesToPrepare.length,
+      seccionesAseguradas: sectionsEnsured, requestId: params.requestId }),
+    params.clientIp));
+  await db.batch(statements);
+
+  return {
+    ok: true,
+    periodoId: period.id,
+    paridadSemestre: paridad,
+    seriesPreparadas: uniqueSeries,
+    cursosPreparados: coursesToPrepare.length,
+    seccionesAseguradas: sectionsEnsured,
+  };
+}
+
+/**
+ * RN-10, RN-11, RN-12, RN-14 / CU-07 (CA-11, CA-12, CA-13, CA-14):
+ * Publica de forma ATOMICA (en una sola transaccion db.batch()) todas las series seleccionadas
+ * de una escuela y periodo, junto con el evento de auditoria de exito.
+ * Si un grupo obligatorio A/B carece de horario o capacidad, o falla una sentencia,
+ * se revierte todo el lote y no se publica nada ni queda evento de exito.
+ */
+export async function publishOfferBlocksAdmin(
+  db: D1Database,
+  cache: SelectiveCacheService,
+  params: {
+    usuarioId: number;
+    periodoId?: number;
+    escuelaId: number;
+    planId: number;
+    series: number[];
+    cohorte?: 'REGULAR' | 'INGRESANTE';
+    requestId?: string;
+    clientIp: string;
+  },
+): Promise<
+  | {
+      ok: true;
+      periodoId: number;
+      escuelaCodigo: string;
+      seriesPublicadas: number[];
+      totalSeccionesPublicadas: number;
+    }
+  | { ok: false; status: number; code: string; message: string }
+> {
+  const period = params.periodoId
+    ? await db
+        .prepare('SELECT id, codigo, nombre, estado FROM periodos_academicos WHERE id = ? LIMIT 1')
+        .bind(params.periodoId)
+        .first<{ id: number; codigo: string; nombre: string; estado: string }>()
+    : await getActivePeriod(db);
+
+  if (!period) {
+    return { ok: false, status: 404, code: 'PERIODO_NO_ENCONTRADO', message: 'Periodo académico no encontrado.' };
+  }
+
+  const school = await db
+    .prepare('SELECT id, codigo, nombre, serie_maxima FROM escuelas WHERE id = ? AND activa = 1 LIMIT 1')
+    .bind(params.escuelaId)
+    .first<{ id: number; codigo: string; nombre: string; serie_maxima: number }>();
+  if (!school) {
+    return { ok: false, status: 404, code: 'ESCUELA_NO_ENCONTRADA', message: 'Escuela no encontrada.' };
+  }
+
+  const validPlan = await db.prepare(
+    `SELECT pe.id FROM planes_estudio pe JOIN programas p ON p.id = pe.programa_id
+     WHERE pe.id = ? AND p.escuela_id = ? AND pe.activo = 1`,
+  ).bind(params.planId, school.id).first<{ id: number }>();
+  if (!validPlan || period.estado === 'CERRADO') {
+    return { ok: false, status: 422, code: 'BLOQUE_INVALIDO', message: 'El plan debe estar vigente en la escuela y el periodo debe admitir cambios.' };
+  }
+
+  const uniqueSeries = Array.from(new Set(params.series));
+  if (!uniqueSeries.length || uniqueSeries.some((serie) =>
+    ![100, 200, 300, 400, 500, 600, 700].includes(serie) || serie > school.serie_maxima
+  )) {
+    return { ok: false, status: 400, code: 'SERIES_INVALIDAS', message: 'Selecciona al menos una serie válida.' };
+  }
+
+  const cohorte = params.cohorte ?? 'REGULAR';
+  if (cohorte === 'INGRESANTE' && (uniqueSeries.length !== 1 || uniqueSeries[0] !== 100)) {
+    return { ok: false, status: 422, code: 'SERIES_INVALIDAS', message: 'La cohorte ingresante corresponde a la serie 100.' };
+  }
+  const blockRows: Array<{
+    id: number;
+    serie: number;
+    paridad_semestre: SemesterParity;
+    electivos_ids_json: string;
+    version: number;
+  }> = [];
+
+  const sectionIdsToActivate: number[] = [];
+
+  for (const serie of uniqueSeries) {
+    const blk = await db
+      .prepare(
+        `SELECT id, serie, paridad_semestre, electivos_ids_json, version
+         FROM bloques_oferta
+         WHERE periodo_id = ? AND escuela_id = ? AND plan_id = ? AND serie = ? AND cohorte = ?
+         LIMIT 1`,
+      )
+      .bind(period.id, params.escuelaId, params.planId, serie, cohorte)
+      .first<{
+        id: number;
+        serie: number;
+        paridad_semestre: SemesterParity;
+        electivos_ids_json: string;
+    version: number;
+      }>();
+
+    if (!blk) {
+      return {
+        ok: false,
+        status: 422,
+        code: 'BLOQUE_NO_PREPARADO',
+        message: `La Serie ${serie} (${cohorte}) aún no ha sido preparada con grupos A y B antes de publicar.`,
+      };
+    }
+
+    const electivosIds = JSON.parse(blk.electivos_ids_json || '[]') as number[];
+    if (blk.paridad_semestre !== inferPeriodParity(period.codigo)) {
+      return { ok: false, status: 422, code: 'PARIDAD_INCORRECTA', message: 'La paridad del bloque debe coincidir con el periodo académico.' };
+    }
+    if (cohorte === 'INGRESANTE' && serie === 100 && electivosIds.length > 0) {
+      return {
+        ok: false,
+        status: 422,
+        code: 'INGRESANTE_SIN_ELECTIVOS',
+        message: 'Un bloque ingresante de Serie 100 no puede incluir electivos (RN-11).',
+      };
+    }
+    if (electivosIds.length > 2) {
+      return {
+        ok: false,
+        status: 422,
+        code: 'EXCESO_ELECTIVOS',
+        message: `La Serie ${serie} supera el máximo de 2 electivos permitidos por malla (RN-11).`,
+      };
+    }
+
+    // Verificar RN-12 / CA-14: cada curso del bloque tiene grupos A y B con horario y capacidad valida
+    const requiredCoursesRes =
+      cohorte === 'INGRESANTE' && serie === 100
+        ? await db
+            .prepare(
+              `SELECT pc.curso_id, c.codigo
+               FROM plan_cursos pc
+               JOIN cursos c ON c.id = pc.curso_id
+               WHERE pc.plan_id = ? AND pc.ciclo = 1 AND pc.serie = 100 AND pc.tipo = 'OBLIGATORIO' AND c.activo = 1
+               ORDER BY pc.id ASC`,
+            )
+            .bind(params.planId)
+            .all<{ curso_id: number; codigo: string }>()
+        : await db
+            .prepare(
+              `SELECT pc.curso_id, c.codigo
+               FROM plan_cursos pc
+               JOIN cursos c ON c.id = pc.curso_id
+               WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'OBLIGATORIO'`,
+            )
+            .bind(params.planId, serie, blk.paridad_semestre)
+            .all<{ curso_id: number; codigo: string }>();
+
+    if ((cohorte === 'INGRESANTE' && requiredCoursesRes.results.length !== 6) ||
+      (!requiredCoursesRes.results.length && !electivosIds.length)) {
+      return { ok: false, status: 422, code: 'BLOQUE_INCOMPLETO', message: 'La composición del bloque no cumple los requisitos del periodo.' };
+    }
+    if (electivosIds.length) {
+      const placeholders = electivosIds.map(() => '?').join(',');
+      const valid = await db.prepare(
+        `SELECT COUNT(*) AS total FROM plan_cursos pc JOIN cursos c ON c.id = pc.curso_id
+         WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ?
+           AND pc.tipo = 'ELECTIVO' AND c.activo = 1 AND pc.curso_id IN (${placeholders})`,
+      ).bind(params.planId, serie, blk.paridad_semestre, ...electivosIds).first<{ total: number }>();
+      if (serie < 200 || valid?.total !== electivosIds.length) {
+        return { ok: false, status: 422, code: 'ELECTIVOS_INVALIDOS', message: 'El bloque contiene electivos ajenos a su malla o paridad.' };
+      }
+    }
+
+    const allTargetCourseIds = [
+      ...requiredCoursesRes.results.map((r) => ({ id: r.curso_id, codigo: r.codigo })),
+      ...electivosIds.map((id) => ({ id, codigo: `ELECTIVO-${id}` })),
+    ];
+
+    const sectionRows = await db.prepare(
+      `SELECT s.id, s.curso_id, s.codigo_seccion,
+              (s.capacidad_maxima > 0 AND length(trim(s.docente)) > 0 AND length(trim(s.aula)) > 0
+               AND EXISTS (SELECT 1 FROM horarios h WHERE h.seccion_id = s.id)
+               AND NOT EXISTS (SELECT 1 FROM horarios h WHERE h.seccion_id = s.id
+                 AND (time(h.hora_inicio) IS NULL OR time(h.hora_fin) IS NULL OR h.hora_inicio >= h.hora_fin))) AS completa
+       FROM secciones s
+       WHERE s.periodo_id = ? AND s.escuela_id = ? AND s.codigo_seccion IN ('A', 'B')
+         AND s.curso_id IN (SELECT value FROM json_each(?))`,
+    ).bind(period.id, school.id, JSON.stringify(allTargetCourseIds.map(({ id }) => id)))
+      .all<{ id: number; curso_id: number; codigo_seccion: string; completa: number }>();
+    const groups = new Map(sectionRows.results.map((row) => [`${row.curso_id}:${row.codigo_seccion}`, row]));
+    for (const course of allTargetCourseIds) {
+      const groupA = groups.get(`${course.id}:A`);
+      const groupB = groups.get(`${course.id}:B`);
+      if (!groupA?.completa || !groupB?.completa) {
+        return {
+          ok: false,
+          status: 422,
+          code: 'BLOQUE_INCOMPLETO',
+          message: `El curso ${course.codigo} de la serie ${serie} requiere secciones A y B con horario y capacidad válidos.`,
+        };
+      }
+      sectionIdsToActivate.push(groupA.id, groupB.id);
+    }
+
+    blockRows.push(blk);
+  }
+
+  // Construir lote atomico db.batch() (RN-10 & RN-14: bloques + secciones + auditoria en 1 sola transaccion)
+  const statements = [
+    ...blockRows.map((blk) =>
+      db
+        .prepare(
+          `UPDATE bloques_oferta
+           SET estado = CASE WHEN version = ? THEN 'PUBLICADO' ELSE NULL END, publicado_at = datetime('now'), version = version + 1, updated_at = datetime('now')
+           WHERE id = ?`,
+        )
+        .bind(blk.version, blk.id),
+    ),
+    ...sectionIdsToActivate.map((secId) =>
+      db.prepare('UPDATE secciones SET activa = 1 WHERE id = ?').bind(secId),
+    ),
+    db
+      .prepare(
+        `INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+         VALUES (?, 'PUBLICAR_BLOQUE_OFERTA', 'bloques_oferta', ?, 'EXITO', ?, ?)`,
+      )
+      .bind(
+        params.usuarioId,
+        `${school.codigo}:${period.codigo}:${uniqueSeries.join(',')}`,
+        JSON.stringify({
+          escuelaId: params.escuelaId,
+          escuelaCodigo: school.codigo,
+          periodoId: period.id,
+          periodoCodigo: period.codigo,
+          planId: params.planId,
+          cohorte,
+          series: uniqueSeries,
+          totalSeccionesPublicadas: sectionIdsToActivate.length,
+          requestId: params.requestId,
+        }),
+        params.clientIp,
+      ),
+  ];
+
+  try {
+    await db.batch(statements);
+  } catch {
+    return {
+      ok: false,
+      status: 500,
+      code: 'ERROR_PUBLICACION_BLOQUE',
+      message: 'La publicación del bloque fue revertida íntegramente.',
+    };
+  }
+
+  try {
+    cache.invalidateOfferingsCache();
+  } catch {
+    // Cache aislada tras commit exitoso (RN-14)
+  }
+
+  return {
+    ok: true,
+    periodoId: period.id,
+    escuelaCodigo: school.codigo,
+    seriesPublicadas: uniqueSeries,
+    totalSeccionesPublicadas: sectionIdsToActivate.length,
+  };
+}
+
+/**
+ * RN-13 & RN-14 / CU-08 (CA-15, CA-16, CA-17):
+ * Ampliacion manual atomica de capacidad con incremento entero positivo, motivo obligatorio,
+ * control de concurrencia optimista (expectedCapacidad) e idempotencia opcional (idempotencyKey).
+ */
+export async function expandSectionCapacityAdmin(
+  db: D1Database,
+  cache: SelectiveCacheService,
+  params: {
+    usuarioId: number;
+    seccionId: number;
+    incremento: number;
+    motivo: string;
+    expectedCapacidad?: number;
+    idempotencyKey?: string;
+    requestId?: string;
+    clientIp: string;
+  },
+): Promise<
+  | {
+      ok: true;
+      status: number;
+      idempotentReplay: boolean;
+      seccionId: number;
+      capacidadAnterior: number;
+      capacidadMaxima: number;
+      vacantesOcupadas: number;
+      vacantesDisponibles: number;
+    }
+  | { ok: false; status: number; code: string; message: string; details?: unknown }
+> {
+  if (!Number.isInteger(params.incremento) || params.incremento <= 0 || params.incremento > 200) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INCREMENTO_INVALIDO',
+      message: 'El incremento de cupos debe ser un número entero positivo (1 a 200).',
+    };
+  }
+
+  const motivo = params.motivo.trim();
+  if (motivo.length < 3 || motivo.length > 240) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'MOTIVO_REQUERIDO',
+      message: 'Consigna un motivo de entre 3 y 240 caracteres.',
+    };
+  }
+
+  // Verificar idempotencia antes de escribir (CA-16)
+  if (params.idempotencyKey) {
+    const existingAdj = await db
+      .prepare(
+        `SELECT ac.seccion_id, ac.capacidad_anterior, ac.capacidad_nueva, ac.incremento, ac.motivo, s.vacantes_ocupadas
+         FROM ajustes_capacidad ac
+         JOIN secciones s ON s.id = ac.seccion_id
+         WHERE ac.idempotency_key = ?
+         LIMIT 1`,
+      )
+      .bind(params.idempotencyKey)
+      .first<{
+        seccion_id: number;
+        capacidad_anterior: number;
+        capacidad_nueva: number;
+        incremento: number;
+        motivo: string;
+        vacantes_ocupadas: number;
+      }>();
+
+    if (existingAdj) {
+      if (existingAdj.seccion_id !== params.seccionId || existingAdj.incremento !== params.incremento ||
+        existingAdj.motivo !== motivo ||
+        (params.expectedCapacidad !== undefined && existingAdj.capacidad_anterior !== params.expectedCapacidad)) {
+        return { ok: false, status: 409, code: 'IDEMPOTENCY_CONFLICT', message: 'La clave pertenece a otro ajuste de capacidad.' };
+      }
+      return {
+        ok: true,
+        status: 200,
+        idempotentReplay: true,
+        seccionId: existingAdj.seccion_id,
+        capacidadAnterior: existingAdj.capacidad_anterior,
+        capacidadMaxima: existingAdj.capacidad_nueva,
+        vacantesOcupadas: existingAdj.vacantes_ocupadas,
+        vacantesDisponibles: Math.max(0, existingAdj.capacidad_nueva - existingAdj.vacantes_ocupadas),
+      };
+    }
+  }
+
+  const existing = await db
+    .prepare('SELECT id, capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = ? LIMIT 1')
+    .bind(params.seccionId)
+    .first<{ id: number; capacidad_maxima: number; vacantes_ocupadas: number }>();
+
+  if (!existing) {
+    return { ok: false, status: 404, code: 'SECCION_NO_ENCONTRADA', message: 'Sección no encontrada.' };
+  }
+
+  if (
+    params.expectedCapacidad !== undefined &&
+    existing.capacidad_maxima !== params.expectedCapacidad
+  ) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'CAPACIDAD_DESACTUALIZADA',
+      message: `La capacidad actual de la sección ya cambió a ${existing.capacidad_maxima}. Revisa el valor actualizado antes de aplicar otro incremento.`,
+      details: {
+        capacidadActual: existing.capacidad_maxima,
+        vacantesOcupadas: existing.vacantes_ocupadas,
+      },
+    };
+  }
+  if (existing.vacantes_ocupadas !== existing.capacidad_maxima) {
+    return { ok: false, status: 409, code: 'SECCION_NO_AGOTADA', message: 'La ampliación manual corresponde a una sección con todas sus plazas ocupadas.' };
+  }
+
+  const prevCap = existing.capacidad_maxima;
+  const nextCap = prevCap + params.incremento;
+  const idemKey = params.idempotencyKey ?? null;
+
+  // El historial comprueba la capacidad anterior dentro del mismo lote que modifica la sección.
+  const statements = [
+    db
+      .prepare(
+        `INSERT INTO ajustes_capacidad (seccion_id, usuario_id, capacidad_anterior, capacidad_nueva, incremento, motivo, idempotency_key)
+         VALUES ((SELECT id FROM secciones WHERE id = ? AND capacidad_maxima = ? AND vacantes_ocupadas = capacidad_maxima), ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(params.seccionId, prevCap, params.usuarioId, prevCap, nextCap, params.incremento, motivo, idemKey),
+    db
+      .prepare(
+        `UPDATE secciones
+         SET capacidad_maxima = ?
+         WHERE id = ? AND capacidad_maxima = ? AND ? >= vacantes_ocupadas`,
+      )
+      .bind(nextCap, params.seccionId, prevCap, nextCap),
+    db
+      .prepare(
+        `INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+         VALUES (?, 'AMPLIAR_CAPACIDAD', 'secciones', ?, 'EXITO', ?, ?)`,
+      )
+      .bind(
+        params.usuarioId,
+        String(params.seccionId),
+        JSON.stringify({
+          seccionId: params.seccionId,
+          anterior: prevCap,
+          nueva: nextCap,
+          incremento: params.incremento,
+          motivo,
+          requestId: params.requestId,
+        }),
+        params.clientIp,
+      ),
+  ];
+
+  try {
+    await db.batch(statements);
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (idemKey) {
+      const existingAdj = await db
+        .prepare(
+          `SELECT ac.seccion_id, ac.capacidad_anterior, ac.capacidad_nueva, ac.incremento, ac.motivo, s.vacantes_ocupadas
+           FROM ajustes_capacidad ac
+           JOIN secciones s ON s.id = ac.seccion_id
+           WHERE ac.idempotency_key = ?
+           LIMIT 1`,
+        )
+        .bind(idemKey)
+        .first<{
+          seccion_id: number;
+          capacidad_anterior: number;
+          capacidad_nueva: number;
+          incremento: number;
+          motivo: string;
+          vacantes_ocupadas: number;
+        }>();
+      if (existingAdj) {
+        if (existingAdj.seccion_id !== params.seccionId || existingAdj.incremento !== params.incremento ||
+          existingAdj.motivo !== motivo ||
+          (params.expectedCapacidad !== undefined && existingAdj.capacidad_anterior !== params.expectedCapacidad)) {
+          return { ok: false, status: 409, code: 'IDEMPOTENCY_CONFLICT', message: 'La clave pertenece a otro ajuste de capacidad.' };
+        }
+        return {
+          ok: true,
+          status: 200,
+          idempotentReplay: true,
+          seccionId: existingAdj.seccion_id,
+          capacidadAnterior: existingAdj.capacidad_anterior,
+          capacidadMaxima: existingAdj.capacidad_nueva,
+          vacantesOcupadas: existingAdj.vacantes_ocupadas,
+          vacantesDisponibles: Math.max(0, existingAdj.capacidad_nueva - existingAdj.vacantes_ocupadas),
+        };
+      }
+    }
+    if (!rawMsg.includes('ajustes_capacidad.seccion_id')) throw err;
+    const fresh = await db
+      .prepare('SELECT capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = ? LIMIT 1')
+      .bind(params.seccionId)
+      .first<{ capacidad_maxima: number; vacantes_ocupadas: number }>();
+    return {
+      ok: false,
+      status: 409,
+      code: 'CAPACIDAD_DESACTUALIZADA',
+      message: 'Otro administrador modificó la capacidad de la sección. Revisa el dato actualizado.',
+      details: {
+        capacidadActual: fresh?.capacidad_maxima ?? prevCap,
+        vacantesOcupadas: fresh?.vacantes_ocupadas ?? existing.vacantes_ocupadas,
+      },
+    };
+  }
+
+  try {
+    cache.invalidateOfferingsCache();
+  } catch {
+    // Cache aislada tras commit exitoso (RN-14)
+  }
+
+  const after = await db
+    .prepare('SELECT capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = ? LIMIT 1')
+    .bind(params.seccionId)
+    .first<{ capacidad_maxima: number; vacantes_ocupadas: number }>();
+
+  const finalCap = after?.capacidad_maxima ?? nextCap;
+  const finalOcc = after?.vacantes_ocupadas ?? existing.vacantes_ocupadas;
+
+  return {
+    ok: true,
+    status: 200,
+    idempotentReplay: false,
+    seccionId: params.seccionId,
+    capacidadAnterior: prevCap,
+    capacidadMaxima: finalCap,
+    vacantesOcupadas: finalOcc,
+    vacantesDisponibles: Math.max(0, finalCap - finalOcc),
+  };
 }

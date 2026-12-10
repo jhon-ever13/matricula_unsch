@@ -57,5 +57,5 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: apps/api
           command: |
-            d1 migrations apply matricula-unsch-db --remote
-            deploy
+            d1 migrations apply matricula-unsch-db --env production --remote
+            deploy --env production

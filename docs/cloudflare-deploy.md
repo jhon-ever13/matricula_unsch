@@ -1,21 +1,21 @@
 # Guía de Despliegue en Cloudflare (Workers + Static Assets + D1)
 
-Esta guía resume los pasos verificados para publicar el monolito modular de **Matrícula UNSCH** como **un único Cloudflare Worker por entorno** (con frontend estático servido por Cloudflare Static Assets + CDN y base de datos transaccional en **Cloudflare D1**), cumpliendo **RNF-04, RNF-05, RNF-06, RNF-10, RNF-11 y RNF-12** (costo objetivo USD 0 en capa gratuita).
+Matrícula UNSCH utiliza un Worker por entorno, Cloudflare Static Assets para el frontend y D1 para las escrituras transaccionales. La verificación local cubre la carga de ambas semillas, el inicio de sesión, la oferta, la confirmación y el reintento idempotente.
 
 ---
 
-## 1. Pre-chequeo local obligatorio
+## 1. Comprobaciones locales
 
-Antes de conectar con Cloudflare, ejecuta:
+Para comprobar el repositorio y compilar el frontend, ejecuta los siguientes comandos.
 
 ```bash
 npm run check:boundaries
-npm run db:reset
 npm test
+npm run build
 ```
 
 - `npm run check:boundaries` garantiza **0 dependencias cíclicas** (RNF-09) y **0 importaciones `node:*`** dentro del grafo del Worker (`apps/api/src/worker.ts`).
-- `apps/web/dist/` ya contiene los recursos estáticos listos (`index.html`, `app.js`, `styles.css`, `logo-unsch.png`).
+- `npm run build` genera los recursos que Wrangler empaqueta para el despliegue. La carpeta `apps/web/dist/` también incluye una versión de demostración para el arranque rápido desde un checkout.
 
 ---
 
@@ -34,38 +34,46 @@ npx wrangler whoami
 npx wrangler d1 create matricula-unsch-db
 ```
 
-Copia el `database_id` que imprime Wrangler y reemplaza `"00000000-0000-0000-0000-000000000000"` en [apps/api/wrangler.jsonc](../apps/api/wrangler.jsonc).
+Copia el `database_id` que imprime Wrangler al binding `DB` del entorno correspondiente. La base de staging se identifica como `matricula-unsch-db-staging`. [Configuración de Wrangler](../apps/api/wrangler.jsonc)
 
 ---
 
 ## 4. Aplicar migraciones y cargar datos sintéticos en D1
 
-### En D1 local (emulación de Cloudflare Workers con Wrangler):
+### D1 local con Wrangler
+
+Configura una clave de sesión local en `apps/api/.dev.vars` mediante la variable `JWT_SECRET`.
 ```bash
 npm run cf:d1:migrate:local
 npm run cf:d1:seed:local
 npm run cf:dev
 ```
 
-### En D1 remota (entorno de demostración):
+### D1 remoto
 ```bash
 npm run cf:d1:migrate:remote
-npm run cf:d1:seed:remote
 ```
 
-> **Nota D1:** Todos los archivos en `database/migrations/` y `database/seed/` están libres de `BEGIN TRANSACTION` / `COMMIT` explícitos para ser 100% compatibles con `wrangler d1 migrations apply` y `wrangler d1 execute`.
+La migración `0002_perfil_y_apertura.sql` conserva matrículas, ocupación e historial de actas de una base que ya aplicó `0001`. Carga el catálogo de prefijos, la afiliación, el ingreso y la progresión institucional del periodo antes de abrir el turno. El prototipo mantiene consultables las constancias históricas mientras OTI completa los datos.
+
+El comando `cf:d1:seed:remote` carga cuentas y credenciales sintéticas en staging.
+
+```bash
+npx wrangler d1 migrations apply DB --env staging --remote --config apps/api/wrangler.jsonc
+npm run cf:d1:seed:remote
+```
 
 ---
 
 ## 5. Configurar secretos en Cloudflare (nunca en el repositorio)
 
 ```bash
-npx wrangler secret put JWT_SECRET --config apps/api/wrangler.jsonc
-npx wrangler secret put IZIPAY_HASH_KEY --config apps/api/wrangler.jsonc
-npx wrangler secret put IZIPAY_PUBLIC_KEY --config apps/api/wrangler.jsonc
+npx wrangler secret put JWT_SECRET --config apps/api/wrangler.jsonc --env staging
+npx wrangler secret put IZIPAY_HASH_KEY --config apps/api/wrangler.jsonc --env staging
+npx wrangler secret put IZIPAY_PUBLIC_KEY --config apps/api/wrangler.jsonc --env staging
 ```
 
-Si vas a usar el entorno de pruebas con Izipay Sandbox, verifica que `IZIPAY_MODE` en `wrangler.jsonc` esté en `"IZIPAY_SANDBOX"` para `--env staging` o `--env production`.
+Staging y producción usan el modo `IZIPAY_SANDBOX`. La recepción firmada se comprueba con datos sintéticos. La generación del token de sesión, el Checkout Web y la conciliación con Izipay quedan pendientes de integración y validación con un comercio de pruebas. [Notificaciones de Izipay](https://developers.izipay.pe/web-core/notifications/)
 
 ---
 
@@ -90,7 +98,7 @@ Reemplaza `<URL>` por tu subdominio `*.workers.dev` o dominio propio HTTPS:
    ```bash
    curl -i https://<URL>/api/health
    ```
-2. **Caché pública Edge (`MISS → HIT`, `Cache-Control: public, max-age=30, s-maxage=30`)**:
+2. **Caché pública Edge (`MISS → HIT`, `Cache-Control: public, max-age=0, s-maxage=30`)**:
    ```bash
    curl -I https://<URL>/api/public/structure
    curl -I https://<URL>/api/public/structure

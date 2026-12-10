@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  compareAcademicPeriods,
   cycleToSeries,
   detectScheduleConflicts,
   evaluateEnrollmentEligibility,
   getAllowedSeriesForMax,
+  getApprovedCourseIdsFromKardex,
   getMaxCreditsForCondition,
   isSeriesAllowedInSchool,
+  parseStudentCode,
   parseTimeToMinutes,
+  resolveSchoolPrefix,
   seriesToCycle,
   validateCreditLimits,
   validatePrerequisites,
 } from '../../packages/shared/src/index.ts';
-import type { OfferingSection } from '../../packages/shared/src/index.ts';
+import type { OfferingSection, SchoolPrefixEntry } from '../../packages/shared/src/index.ts';
 
 function makeSection(overrides: Partial<OfferingSection> = {}): OfferingSection {
   return {
@@ -176,4 +180,96 @@ test('cycleToSeries, seriesToCycle y getAllowedSeriesForMax calculan series 100 
 
   assert.equal(isSeriesAllowedInSchool(600, 500), false);
   assert.equal(isSeriesAllowedInSchool(700, 700), true);
+});
+
+test('RN-15 / CA-18: parseStudentCode valida 8 digitos conservando ceros iniciales y rechaza formatos invalidos', () => {
+  const agr = parseStudentCode('01220001');
+  assert.equal(agr.ok, true);
+  if (agr.ok) {
+    assert.equal(agr.parsed.raw, '01220001');
+    assert.equal(agr.parsed.prefijoEscuela, '01');
+    assert.equal(agr.parsed.anioIngreso, 2022);
+    assert.equal(agr.parsed.correlativo, '0001');
+  }
+
+  const epis = parseStudentCode('27220452');
+  assert.equal(epis.ok, true);
+  if (epis.ok) {
+    assert.equal(epis.parsed.prefijoEscuela, '27');
+    assert.equal(epis.parsed.anioIngreso, 2022);
+    assert.equal(epis.parsed.correlativo, '0452');
+  }
+
+  assert.equal(parseStudentCode('1220001').ok, false);
+  assert.equal(parseStudentCode('202100452').ok, false);
+  assert.equal(parseStudentCode('27-22001').ok, false);
+  assert.equal(parseStudentCode('2722000A').ok, false);
+});
+
+test('RN-16 / CA-19: resolveSchoolPrefix resuelve prefijo compartido 11 con afiliacion y reporta prefijo 25 ausente', () => {
+  const catalog: SchoolPrefixEntry[] = [
+    { prefijo: '01', escuelaId: 9, escuelaCodigo: 'EPAG', escuelaNombre: 'Agronomía', programaId: 9, programaNombre: 'Agronomía' },
+    { prefijo: '11', escuelaId: 24, escuelaCodigo: 'EPAH', escuelaNombre: 'Arqueología e Historia', programaId: 24, programaNombre: 'Arqueología' },
+    { prefijo: '11', escuelaId: 24, escuelaCodigo: 'EPAH', escuelaNombre: 'Arqueología e Historia', programaId: 32, programaNombre: 'Historia' },
+    { prefijo: '27', escuelaId: 1, escuelaCodigo: 'EPIS', escuelaNombre: 'Ingeniería de Sistemas', programaId: 1, programaNombre: 'Ingeniería de Sistemas' },
+  ];
+
+  // Prefijo 11 con afiliacion confirmada (Arqueologia = 24 o Historia = 32)
+  const arq = resolveSchoolPrefix('11', catalog, 24);
+  assert.equal(arq.ok, true);
+  if (arq.ok) assert.equal(arq.resolved.programaNombre, 'Arqueología');
+
+  const his = resolveSchoolPrefix('11', catalog, 32);
+  assert.equal(his.ok, true);
+  if (his.ok) assert.equal(his.resolved.programaNombre, 'Historia');
+
+  // Prefijo 11 sin afiliacion confirmada -> AFILIACION_REQUERIDA
+  const missingAff = resolveSchoolPrefix('11', catalog, null);
+  assert.equal(missingAff.ok, false);
+  if (!missingAff.ok) assert.equal(missingAff.code, 'AFILIACION_REQUERIDA');
+
+  // Prefijo 25 sin asignar -> PREFIJO_NO_ASIGNADO
+  const unassigned = resolveSchoolPrefix('25', catalog, null);
+  assert.equal(unassigned.ok, false);
+  if (!unassigned.ok) assert.equal(unassigned.code, 'PREFIJO_NO_ASIGNADO');
+});
+
+test('RN-02 / RN-18 / CA-21: getApprovedCourseIdsFromKardex exige acta DEFINITIVO, nota >= 11, periodo anterior y plan aplicable', () => {
+  assert.equal(compareAcademicPeriods('2024-II', '2025-I'), -1);
+  assert.equal(compareAcademicPeriods('2025-I', '2025-I'), 0);
+  assert.equal(compareAcademicPeriods('2026-1', '2026-2'), -1);
+
+  const approved = getApprovedCourseIdsFromKardex(
+    [
+      // Curso 1: desaprobado 09 en 2023-II, luego aprobado definitivo 14 en 2024-I -> ACREDITA
+      { cursoId: 1, periodoCodigo: '2023-II', nota: 9, estadoActa: 'DEFINITIVO', planId: 1 },
+      { cursoId: 1, periodoCodigo: '2024-I', nota: 14, estadoActa: 'DEFINITIVO', planId: 1 },
+      // Curso 2: solo desaprobado 09 -> NO ACREDITA
+      { cursoId: 2, periodoCodigo: '2024-II', nota: 9, estadoActa: 'DEFINITIVO', planId: 1 },
+      // Curso 3: nota 15 PROVISIONAL sin cierre -> NO ACREDITA
+      { cursoId: 3, periodoCodigo: '2024-II', nota: 15, estadoActa: 'PROVISIONAL', planId: 1 },
+      // Curso 4: nota 16 DEFINITIVO en el mismo periodo actual 2025-I (no anterior) -> NO ACREDITA
+      { cursoId: 4, periodoCodigo: '2025-I', nota: 16, estadoActa: 'DEFINITIVO', planId: 1 },
+      // Curso 5: nota 15 DEFINITIVO pero de otro plan (planId=2) -> NO ACREDITA para planId=1
+      { cursoId: 5, periodoCodigo: '2024-I', nota: 15, estadoActa: 'DEFINITIVO', planId: 2 },
+    ],
+    { currentPeriodCode: '2025-I', planId: 1, minGrade: 11 },
+  );
+
+  assert.equal(approved.has(1), true);
+  assert.equal(approved.has(2), false);
+  assert.equal(approved.has(3), false);
+  assert.equal(approved.has(4), false);
+  assert.equal(approved.has(5), false);
+
+  // RN-01 / CA-22: intentar seleccionar un curso ya aprobado en Kardex genera CURSO_YA_APROBADO
+  const alreadyPassedSec = makeSection({ id: 99, cursoId: 1, cursoCodigo: 'IS-301' });
+  const evalRes = evaluateEnrollmentEligibility({
+    sections: [alreadyPassedSec],
+    approvedCourseIds: approved,
+    condicionAcademica: 'REGULAR',
+    paymentStatus: 'APROBADO',
+  });
+  assert.equal(evalRes.eligible, false);
+  assert.ok(evalRes.issues.some((i) => i.code === 'CURSO_YA_APROBADO'));
 });

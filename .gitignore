@@ -14,6 +14,8 @@ database/*.sqlite*
 .env
 .env.local
 .dev.vars
+CREDENCIALES_PRUEBAS.local.md
+*.local.md
 
 # Test artifacts & reports
 playwright-report/

@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
+const port = Number(process.env.PLAYWRIGHT_PORT ?? 8787);
+const baseURL = `http://127.0.0.1:${port}`;
+const dbPath = `database/e2e-${port}.sqlite`;
+
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 30_000,
@@ -7,19 +11,19 @@ export default defineConfig({
   workers: 1,
   reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   use: {
-    baseURL: 'http://127.0.0.1:8787',
+    baseURL,
     channel: 'chrome',
     headless: true,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'node scripts/db-reset.mjs database/e2e.sqlite && node apps/api/src/node-server.ts',
-    url: 'http://127.0.0.1:8787/api/health',
+    command: `node scripts/db-reset.mjs ${dbPath} && node apps/api/src/node-server.ts`,
+    url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     env: {
-      PORT: '8787',
-      DATABASE_PATH: 'database/e2e.sqlite',
+      PORT: String(port),
+      DATABASE_PATH: dbPath,
     },
   },
 });

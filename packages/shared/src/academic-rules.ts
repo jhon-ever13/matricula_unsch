@@ -1,15 +1,154 @@
 import type {
   AcademicCondition,
   CourseSeries,
+  KardexActStatus,
   OfferingSection,
+  ParsedStudentCode,
   PaymentStatus,
   PrerequisiteInfo,
   PrerequisiteViolation,
   ScheduleConflict,
+  SchoolPrefixEntry,
   SemesterParity,
   ValidationIssue,
   ValidationResult,
 } from './types.ts';
+
+export function parseStudentCode(
+  code: string,
+):
+  | { ok: true; parsed: ParsedStudentCode }
+  | { ok: false; code: 'CODIGO_ESTUDIANTE_INVALIDO'; message: string } {
+  if (typeof code !== 'string' || !/^\d{8}$/.test(code)) {
+    return {
+      ok: false,
+      code: 'CODIGO_ESTUDIANTE_INVALIDO',
+      message:
+        'El código estudiantil UNSCH debe contener exactamente 8 dígitos numéricos conservando ceros iniciales (XXYYNNNN).',
+    };
+  }
+  const prefijoEscuela = code.slice(0, 2);
+  const anioIngresoDosDigitos = code.slice(2, 4);
+  const yy = Number(anioIngresoDosDigitos);
+  const anioIngreso = yy >= 90 ? 1900 + yy : 2000 + yy;
+  const correlativo = code.slice(4, 8);
+  return {
+    ok: true,
+    parsed: {
+      raw: code,
+      prefijoEscuela,
+      anioIngresoDosDigitos,
+      anioIngreso,
+      correlativo,
+    },
+  };
+}
+
+export function resolveSchoolPrefix(
+  prefix: string,
+  catalog: SchoolPrefixEntry[],
+  confirmedProgramId?: number | null,
+):
+  | { ok: true; resolved: SchoolPrefixEntry }
+  | {
+      ok: false;
+      code: 'PREFIJO_NO_ASIGNADO' | 'AFILIACION_REQUERIDA' | 'AFILIACION_INCONSISTENTE';
+      message: string;
+    } {
+  const matches = catalog.filter((entry) => entry.prefijo === prefix);
+  if (matches.length === 0) {
+    return {
+      ok: false,
+      code: 'PREFIJO_NO_ASIGNADO',
+      message: `El prefijo de escuela '${prefix}' no figura asignado en el catálogo oficial UNSCH.`,
+    };
+  }
+
+  if (matches.length > 1) {
+    if (!confirmedProgramId) {
+      return {
+        ok: false,
+        code: 'AFILIACION_REQUERIDA',
+        message: `El prefijo '${prefix}' es compartido por múltiples programas/especialidades y requiere una afiliación de programa confirmada.`,
+      };
+    }
+    const exact = matches.find((m) => m.programaId === confirmedProgramId);
+    if (!exact) {
+      return {
+        ok: false,
+        code: 'AFILIACION_INCONSISTENTE',
+        message: `La afiliación de programa registrada (${confirmedProgramId}) no corresponde al prefijo '${prefix}'.`,
+      };
+    }
+    return { ok: true, resolved: exact };
+  }
+
+  const single = matches[0]!;
+  if (confirmedProgramId && single.programaId && single.programaId !== confirmedProgramId) {
+    return {
+      ok: false,
+      code: 'AFILIACION_INCONSISTENTE',
+      message: `La afiliación de programa registrada (${confirmedProgramId}) no coincide con el prefijo '${prefix}' (${single.escuelaNombre}).`,
+    };
+  }
+  return { ok: true, resolved: single };
+}
+
+function parseAcademicPeriod(code: string): number | null {
+  const match = /^(\d{4})-(0|1|2|I|II|V)$/i.exec(code.trim());
+  if (!match) return null;
+  const term = match[2]!.toUpperCase();
+  const semester = term === 'V' ? 0 : term === 'I' ? 1 : term === 'II' ? 2 : Number(term);
+  return Number(match[1]) * 10 + semester;
+}
+
+export function compareAcademicPeriods(a: string, b: string): number {
+  const ka = parseAcademicPeriod(a);
+  const kb = parseAcademicPeriod(b);
+  if (ka !== null && kb !== null) {
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  }
+  return a.localeCompare(b);
+}
+
+export interface KardexAttempt {
+  cursoId: number;
+  periodoCodigo: string;
+  nota: number;
+  estadoActa?: KardexActStatus;
+  planId?: number | null;
+}
+
+export function getApprovedCourseIdsFromKardex(
+  entries: KardexAttempt[],
+  options?: {
+    currentPeriodCode?: string | null;
+    planId?: number | null;
+    minGrade?: number;
+  },
+): Set<number> {
+  const minGrade = options?.minGrade ?? 11;
+  const currentPeriodCode = options?.currentPeriodCode ?? null;
+  const planId = options?.planId ?? null;
+  const approved = new Set<number>();
+
+  for (const entry of entries) {
+    const estado = entry.estadoActa ?? 'DEFINITIVO';
+    if (estado !== 'DEFINITIVO') continue;
+    if (!Number.isFinite(entry.nota) || entry.nota < minGrade) continue;
+    if (currentPeriodCode) {
+      const attempt = parseAcademicPeriod(entry.periodoCodigo);
+      const current = parseAcademicPeriod(currentPeriodCode);
+      if (attempt === null || current === null || attempt >= current) continue;
+    }
+    if (planId !== null && entry.planId !== planId) {
+      continue;
+    }
+    approved.add(entry.cursoId);
+  }
+
+  return approved;
+}
 
 export const ALL_COURSE_SERIES: readonly CourseSeries[] = [100, 200, 300, 400, 500, 600, 700];
 
@@ -184,7 +323,7 @@ export function validatePrerequisites(
     seenCourses.add(sec.cursoId);
 
     const faltantes = sec.requisitos
-      .filter((req) => !approvedCourseIds.has(req.cursoId))
+      .filter((req) => !(req.cumplido ?? approvedCourseIds.has(req.cursoId)))
       .map((req) => ({
         cursoId: req.cursoId,
         codigo: req.codigo,
@@ -234,6 +373,14 @@ export function evaluateEnrollmentEligibility(params: {
   for (const sec of sections) {
     if (!uniqueCreditsByCourse.has(sec.cursoId)) {
       uniqueCreditsByCourse.set(sec.cursoId, sec.creditos);
+    }
+    if (approvedCourseIds.has(sec.cursoId)) {
+      issues.push({
+        code: 'CURSO_YA_APROBADO',
+        seccionId: sec.id,
+        cursoId: sec.cursoId,
+        message: `El curso ${sec.cursoCodigo} (${sec.cursoNombre}) ya figura como aprobado definitivo en tu Kardex.`,
+      });
     }
     if (!sec.activa || sec.vacantesDisponibles <= 0) {
       issues.push({

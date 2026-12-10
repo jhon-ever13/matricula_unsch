@@ -31,7 +31,7 @@ export function StudentDashboardPage() {
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-2">
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-primary-container text-secondary-fixed">
-                  Semestre 2025-I • Plan {profile.planCodigo}
+                  {profile.periodoCodigo ?? 'Sin periodo configurado'} · Plan {profile.planCodigo}
                 </span>
                 {profile.condicionAcademica === 'TERCIO_SUPERIOR' ? (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-unsch-tercio text-on-primary">
@@ -67,6 +67,24 @@ export function StudentDashboardPage() {
           </div>
         </div>
 
+        {profile.perfilCompleto === false && (
+          <div
+            role="alert"
+            data-testid="profile-incomplete-alert"
+            className="p-4 rounded-xl bg-unsch-alert-bg border border-unsch-alert text-state-danger text-sm"
+          >
+            <div className="font-bold mb-1 flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-[18px]">warning</span>
+              Perfil académico incompleto — selecciones y confirmaciones nuevas bloqueadas
+            </div>
+            <ul className="m-0 pl-5 text-xs space-y-1">
+              {(profile.perfilIncidencias ?? []).map((inc, idx) => (
+                <li key={idx}>{inc}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* KPIs con Iconos Material */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md">
           <div className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-sm flex items-center gap-3">
@@ -74,11 +92,15 @@ export function StudentDashboardPage() {
               <span className="material-symbols-outlined">badge</span>
             </div>
             <div>
-              <span className="font-caption text-text-muted uppercase font-bold">Código / DNI</span>
+              <span className="font-caption text-text-muted uppercase font-bold">
+                Código UNSCH / Ingreso
+              </span>
               <p className="font-headline-sm font-bold text-text-main tabular-nums">
                 {profile.codigoEstudiante}
               </p>
-              <p className="font-caption text-text-muted tabular-nums">DNI: {profile.dni}</p>
+              <p className="font-caption text-text-muted tabular-nums">
+                Ingreso {profile.periodoIngreso ?? 'por registrar'}
+              </p>
             </div>
           </div>
 
@@ -88,12 +110,19 @@ export function StudentDashboardPage() {
             </div>
             <div>
               <span className="font-caption text-text-muted uppercase font-bold">
-                Promedio y Ciclo
+                Promedio • Serie y Ciclo
               </span>
               <p className="font-headline-sm font-bold text-primary tabular-nums">
                 {profile.promedioPonderado.toFixed(2)}
               </p>
-              <p className="font-caption text-text-muted">Ciclo referencial {profile.cicloActual}</p>
+              <p className="font-caption text-text-muted">
+                {profile.serieActual !== null && profile.cicloActual !== null
+                  ? `Serie ${profile.serieActual} · Ciclo ${profile.cicloActual}`
+                  : 'Progresión por registrar'}
+              </p>
+              {profile.creditosObligatorios !== null && (
+                <p className="font-caption text-text-muted">{profile.creditosObligatorios} créditos oblig.</p>
+              )}
             </div>
           </div>
 
@@ -136,7 +165,7 @@ export function StudentDashboardPage() {
             </div>
             <div>
               <span className="font-caption text-text-muted uppercase font-bold">
-                Matrícula 2025-I
+                Matrícula {profile.periodoCodigo}
               </span>
               <div className="mt-1">
                 {receipt ? (
@@ -190,7 +219,7 @@ export function StudentDashboardPage() {
               </thead>
               <tbody>
                 {profile.aprobadosDetalle.map((item) => (
-                  <tr key={item.cursoId} className="border-b border-surface-border/60 last:border-0">
+                  <tr key={`${item.cursoId}:${item.periodoCodigo}`} className="border-b border-surface-border/60 last:border-0">
                     <td className="py-2.5 px-3 font-semibold text-primary tabular-nums">
                       {item.codigo}
                     </td>

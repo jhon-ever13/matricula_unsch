@@ -31,7 +31,7 @@ export function WeeklyScheduleGrid({
   sections,
   conflictingSectionIds = new Set<number>(),
 }: {
-  sections: OfferingSection[];
+  sections: Pick<OfferingSection, 'id' | 'cursoCodigo' | 'cursoNombre' | 'codigoSeccion' | 'horarios'>[];
   conflictingSectionIds?: ReadonlySet<number>;
 }) {
   const blocksByDay = new Map<

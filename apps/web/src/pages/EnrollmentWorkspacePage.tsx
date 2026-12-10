@@ -19,6 +19,14 @@ export function EnrollmentWorkspacePage() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [turnReason, setTurnReason] = useState<string | null>(null);
+  const [currentMaxCredits, setCurrentMaxCredits] = useState<number | null>(null);
+  const [draftVersion, setDraftVersion] = useState<number | null>(null);
+  const [draftMessage, setDraftMessage] = useState<string | null>(null);
+  const [alternatives, setAlternatives] = useState<OfferingSection[] | null>(null);
+  const [alternativesCourse, setAlternativesCourse] = useState<string | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [statusUnknown, setStatusUnknown] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
 
   const loadOfferings = async () => {
@@ -26,6 +34,8 @@ export function EnrollmentWorkspacePage() {
     try {
       const res = await apiClient.getOfferings();
       setCourses(res.data.courses);
+      setTurnReason(res.data.turnReason);
+      setCurrentMaxCredits(res.data.creditosMaximos);
     } catch (err) {
       setServerError(err instanceof Error ? err.message : 'No se pudo cargar la oferta.');
     } finally {
@@ -35,6 +45,13 @@ export function EnrollmentWorkspacePage() {
 
   useEffect(() => {
     void loadOfferings();
+    void apiClient.getEnrollmentDraft().then(({ draft }) => {
+      setSelectedIds(draft.validSeccionIds);
+      setDraftVersion(draft.version);
+      if (draft.unavailableSeccionIds.length) {
+        setDraftMessage(`${draft.unavailableSeccionIds.length} secciones del borrador cambiaron o se agotaron.`);
+      }
+    }).catch(() => setDraftMessage('No se pudo consultar el borrador.'));
   }, []);
 
   const allSections = useMemo(() => courses.flatMap((c) => c.secciones), [courses]);
@@ -47,6 +64,7 @@ export function EnrollmentWorkspacePage() {
     [selectedIds, allSections],
   );
 
+  const maxCredits = currentMaxCredits ?? profile?.creditosMaximos ?? 22;
   const validation = useMemo(() => {
     const approvedSet = new Set(profile?.aprobadosCursoIds ?? []);
     return evaluateEnrollmentEligibility({
@@ -55,12 +73,13 @@ export function EnrollmentWorkspacePage() {
       condicionAcademica: profile?.condicionAcademica ?? 'REGULAR',
       paymentStatus: payment?.estado ?? 'PENDIENTE',
       planLimits: {
-        regular: profile?.condicionAcademica === 'REGULAR' ? profile.creditosMaximos : undefined,
-        excelencia:
-          profile?.condicionAcademica === 'TERCIO_SUPERIOR' ? profile.creditosMaximos : undefined,
+        regular: maxCredits,
+        excelencia: maxCredits,
+        observado: maxCredits,
+        minimos: 1,
       },
     });
-  }, [selectedSections, profile, payment]);
+  }, [selectedSections, profile, payment, maxCredits]);
 
   const conflictingIds = useMemo(() => {
     const set = new Set<number>();
@@ -73,6 +92,7 @@ export function EnrollmentWorkspacePage() {
 
   const toggleSection = (sec: OfferingSection) => {
     setServerError(null);
+    setAlternatives(null);
     setIdempotencyKey(crypto.randomUUID());
 
     setSelectedIds((prev) => {
@@ -85,6 +105,36 @@ export function EnrollmentWorkspacePage() {
       });
       return [...withoutSameCourse, sec.id];
     });
+  };
+
+  const saveDraft = async () => {
+    if (draftVersion === null) return;
+    try {
+      const { draft } = await apiClient.saveEnrollmentDraft(selectedIds, draftVersion);
+      setDraftVersion(draft.version);
+      setDraftMessage('Borrador guardado.');
+    } catch (err) {
+      setDraftMessage(err instanceof Error ? err.message : 'No se pudo guardar el borrador.');
+    }
+  };
+
+  const checkStatus = async () => {
+    setCheckingStatus(true);
+    try {
+      const { status } = await apiClient.getEnrollmentStatus();
+      if (status.estado === 'CONFIRMADA') {
+        await refreshSession();
+        navigate('/constancia');
+      } else {
+        setServerError('La matrícula sigue sin confirmar. Puedes volver a enviar la selección.');
+      }
+      setStatusUnknown(false);
+    } catch {
+      setStatusUnknown(true);
+      setServerError('El estado de tu matrícula está por verificar.');
+    } finally {
+      setCheckingStatus(false);
+    }
   };
 
   const handleConfirm = async () => {
@@ -101,6 +151,22 @@ export function EnrollmentWorkspacePage() {
       setServerError(msg);
       setShowConfirmModal(false);
       await loadOfferings();
+      if (err instanceof ApiError && err.code === 'VACANTES_AGOTADAS') {
+        const details = err.details as { issues?: Array<{ cursoId?: number }> } | undefined;
+        const courseId = details?.issues?.find((issue) => issue.cursoId)?.cursoId;
+        const course = selectedSections.find((section) => section.cursoId === courseId);
+        if (course) {
+          setAlternativesCourse(course.cursoCodigo);
+          try {
+            const { data } = await apiClient.getAlternativeSections(course.cursoId, selectedIds);
+            setAlternatives(data.alternatives);
+          } catch {
+            setServerError('No se pudieron consultar las secciones alternativas.');
+          }
+        }
+      } else if (!(err instanceof ApiError) || err.status >= 500) {
+        await checkStatus();
+      }
     } finally {
       setConfirming(false);
     }
@@ -123,13 +189,29 @@ export function EnrollmentWorkspacePage() {
       return a.codigo.localeCompare(b.codigo);
     });
 
-  const maxCredits = profile?.creditosMaximos ?? 22;
   const creditPct = Math.min(100, Math.round((validation.totalCredits / maxCredits) * 100));
 
   return (
     <>
       <StudentProcessStepper />
       <div className="max-w-7xl mx-auto px-margin-mobile lg:px-margin py-space-lg flex flex-col gap-space-lg">
+        {turnReason && <p role="status" className="text-sm text-text-muted">{turnReason}</p>}
+        {draftMessage && <p role="status" className="text-sm text-text-muted">{draftMessage}</p>}
+        {statusUnknown && (
+          <button type="button" onClick={() => void checkStatus()} disabled={checkingStatus} className="self-start underline">
+            Volver a consultar el estado de la matrícula
+          </button>
+        )}
+        {alternatives && (
+          <div role="status" className="p-4 rounded-lg border border-surface-border">
+            <p>{alternatives.length ? `Secciones disponibles para ${alternativesCourse}` : `No hay secciones compatibles para ${alternativesCourse}.`}</p>
+            {alternatives.map((section) => (
+              <button key={section.id} type="button" onClick={() => toggleSection(section)} className="mr-4 underline">
+                Elegir sección {section.codigoSeccion}
+              </button>
+            ))}
+          </div>
+        )}
         {receipt && (
           <div className="p-space-md rounded-xl bg-unsch-success-bg border border-unsch-success flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -144,7 +226,7 @@ export function EnrollmentWorkspacePage() {
               to="/constancia"
               className="px-4 py-2 rounded-lg bg-state-success text-on-primary font-label-md font-semibold text-center"
             >
-              Ver Constancia Oficial
+              Ver constancia
             </Link>
           </div>
         )}
@@ -208,9 +290,14 @@ export function EnrollmentWorkspacePage() {
             </div>
           </div>
 
+          <button type="button" onClick={() => void saveDraft()}
+            disabled={loading || Boolean(turnReason) || Boolean(receipt) || draftVersion === null}
+            className="px-4 py-2 rounded-lg border border-surface-border text-sm font-semibold disabled:opacity-45">
+            Guardar borrador
+          </button>
           <button
             type="button"
-            disabled={Boolean(receipt) || selectedIds.length === 0 || !validation.eligible}
+            disabled={loading || Boolean(turnReason) || Boolean(receipt) || selectedIds.length === 0 || !validation.eligible}
             onClick={() => setShowConfirmModal(true)}
             className="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-45 disabled:cursor-not-allowed text-on-primary font-label-md font-bold shadow-sm transition-colors flex items-center justify-center gap-2"
           >
@@ -282,6 +369,7 @@ export function EnrollmentWorkspacePage() {
               </div>
             ) : (
               filteredCourses.map((course) => {
+                const approved = profile?.aprobadosCursoIds.includes(course.cursoId);
                 const blockedByPrereq = !course.cumplePrerrequisitos;
                 return (
                   <div
@@ -348,7 +436,7 @@ export function EnrollmentWorkspacePage() {
                         {course.secciones.map((sec) => {
                           const isSelected = selectedIds.includes(sec.id);
                           const noVacancies = sec.vacantesDisponibles <= 0;
-                          const disabled = blockedByPrereq || noVacancies || Boolean(receipt);
+                          const disabled = approved || blockedByPrereq || noVacancies || Boolean(receipt);
                           const pctOcc = Math.round(
                             (sec.vacantesOcupadas / sec.capacidadMaxima) * 100,
                           );

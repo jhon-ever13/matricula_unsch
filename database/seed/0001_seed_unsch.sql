@@ -7,13 +7,17 @@ INSERT OR IGNORE INTO facultades (id, codigo, nombre, activa) VALUES
   (1, 'FIMGC', 'Facultad de Ingeniería de Minas, Geología y Civil', 1),
   (2, 'FCEAC', 'Facultad de Ciencias Económicas, Administrativas y Contables', 1);
 
-INSERT OR IGNORE INTO escuelas (id, facultad_id, codigo, nombre, prefijo_curso, duracion_anios, serie_maxima, activa) VALUES
-  (1, 1, 'EPIS', 'Escuela Profesional de Ingeniería de Sistemas', 'IS', 5, 500, 1),
-  (2, 2, 'EPAE', 'Escuela Profesional de Administración de Empresas', 'AD', 5, 500, 1);
+INSERT OR IGNORE INTO escuelas (id, facultad_id, codigo, codigo_numerico, nombre, prefijo_curso, duracion_anios, serie_maxima, activa) VALUES
+  (1, 1, 'EPIS', '27', 'Escuela Profesional de Ingeniería de Sistemas', 'IS', 5, 500, 1),
+  (2, 2, 'EPAE', '07', 'Escuela Profesional de Administración de Empresas', 'AD', 5, 500, 1);
 
 INSERT OR IGNORE INTO programas (id, escuela_id, codigo, nombre, grado) VALUES
   (1, 1, 'P-EPIS', 'Ingeniería de Sistemas', 'Ingeniero de Sistemas'),
   (2, 2, 'P-EPAE', 'Administración de Empresas', 'Licenciado en Administración');
+
+INSERT OR IGNORE INTO prefijos_escuela (prefijo, escuela_id, programa_id, descripcion, activo) VALUES
+  ('27', 1, 1, 'Ingeniería de Sistemas', 1),
+  ('07', 2, 2, 'Administración de Empresas', 1);
 
 INSERT OR IGNORE INTO planes_estudio (id, programa_id, codigo, anio, creditos_regulares, creditos_excelencia, creditos_minimos, activo) VALUES
   (1, 1, '2018-R', 2018, 22, 26, 12, 1),
@@ -113,32 +117,42 @@ INSERT OR IGNORE INTO horarios (id, seccion_id, dia_semana, hora_inicio, hora_fi
   (26, 14, 'JUEVES',    '08:00', '10:00', 'PRACTICA',    'Aula E-102');
 
 -- 8. Usuarios Principales de Demostracion (Password: Unsch2025!)
+-- Formato oficial de codigo estudiantil UNSCH (8 digitos): XX (escuela) + YY (anio ingreso) + NNNN (correlativo)
 INSERT OR IGNORE INTO usuarios (id, username, email, password_hash, rol, nombre_completo, activo) VALUES
-  (1, 'admin.oti', 'oti.admin@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ADMIN',      'Ing. Roberto Cárdenas Huamán', 1),
-  (2, '202100452', '202100452@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Jhon Quispe Huamán', 1),
-  (3, '202001108', '202001108@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'María Flores Ayacucho', 1),
-  (4, '202200890', '202200890@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Carlos Mendoza Palomino', 1),
-  (5, '202300315', '202300315@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Lucía Paredes Ñahui', 1);
+  (1, 'admin.oti', 'oti.admin@unsch.edu.pe', 'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ADMIN',      'Ing. Roberto Cárdenas Huamán', 1),
+  (2, '27220452',  '27220452@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Jhon Quispe Huamán', 1),
+  (3, '27200108',  '27200108@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'María Flores Ayacucho', 1),
+  (4, '27220890',  '27220890@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Carlos Mendoza Palomino', 1),
+  (5, '07230315',  '07230315@unsch.edu.pe',  'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Lucía Paredes Ñahui', 1);
 
--- 9. Perfiles de Estudiantes Demo
-INSERT OR IGNORE INTO estudiantes (id, usuario_id, codigo_estudiante, dni, programa_id, plan_id, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica) VALUES
-  (1, 2, '202100452', '72458912', 1, 1, 7, 400, 13.85, 'REGULAR'),
-  (2, 3, '202001108', '71894523', 1, 1, 7, 400, 15.80, 'TERCIO_SUPERIOR'),
-  (3, 4, '202200890', '73561290', 1, 1, 6, 300, 12.60, 'REGULAR'),
-  (4, 5, '202300315', '74128901', 2, 2, 4, 200, 14.10, 'REGULAR');
+-- 9. Perfiles Base de Estudiantes Demo (27220452 y 27220890 comparten cohorte 2022 EPIS pero cursan ciclos distintos en 2025-I)
+INSERT OR IGNORE INTO estudiantes (id, usuario_id, codigo_estudiante, dni, programa_id, plan_id, anio_ingreso, periodo_ingreso, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica) VALUES
+  (1, 2, '27220452', '72458912', 1, 1, 2022, '2022-I', 7, 400, 13.85, 'REGULAR'),
+  (2, 3, '27200108', '71894523', 1, 1, 2020, '2020-I', 7, 400, 15.80, 'TERCIO_SUPERIOR'),
+  (3, 4, '27220890', '73561290', 1, 1, 2022, '2022-I', 6, 300, 12.60, 'REGULAR'),
+  (4, 5, '07230315', '74128901', 2, 2, 2023, '2023-I', 4, 200, 14.10, 'REGULAR');
 
--- 10. Kardex Aprobado de Estudiantes Demo
-INSERT OR IGNORE INTO kardex_aprobados (estudiante_id, curso_id, periodo_codigo, nota) VALUES
-  (1, 1, '2024-I',  14.0),
-  (1, 2, '2024-II', 15.0),
-  (1, 3, '2024-II', 14.0),
-  (2, 1, '2023-II', 16.0),
-  (2, 2, '2024-I',  16.5),
-  (2, 3, '2024-I',  15.5),
-  (2, 7, '2024-II', 16.0),
-  (3, 1, '2024-I',  13.0),
-  (3, 2, '2024-II', 12.5),
-  (3, 3, '2024-II', 13.0);
+-- 9b. Progresion Academica por Periodo (RF-24 / CA-20)
+INSERT OR IGNORE INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_id, serie, ciclo, condicion_academica) VALUES
+  (1, 2, 1, 400, 7, 'REGULAR'),
+  (2, 2, 1, 400, 7, 'TERCIO_SUPERIOR'),
+  (3, 2, 1, 300, 6, 'REGULAR'),
+  (4, 2, 2, 200, 4, 'REGULAR');
+
+-- 10. Kardex Historico de Estudiantes Demo (incluye intento desaprobado 09 + aprobacion definitiva 14 y nota provisional sin cierre para CA-21)
+INSERT OR IGNORE INTO kardex_aprobados (estudiante_id, curso_id, periodo_codigo, nota, estado_acta, plan_id) VALUES
+  (1, 1, '2023-II',  9.0, 'DEFINITIVO',  1),
+  (1, 1, '2024-I',  14.0, 'DEFINITIVO',  1),
+  (1, 2, '2024-II', 15.0, 'DEFINITIVO',  1),
+  (1, 3, '2024-II', 14.0, 'DEFINITIVO',  1),
+  (1, 7, '2024-II', 13.0, 'PROVISIONAL', 1),
+  (2, 1, '2023-II', 16.0, 'DEFINITIVO',  1),
+  (2, 2, '2024-I',  16.5, 'DEFINITIVO',  1),
+  (2, 3, '2024-I',  15.5, 'DEFINITIVO',  1),
+  (2, 7, '2024-II', 16.0, 'DEFINITIVO',  1),
+  (3, 1, '2024-I',  13.0, 'DEFINITIVO',  1),
+  (3, 2, '2024-II', 12.5, 'DEFINITIVO',  1),
+  (3, 3, '2024-II', 13.0, 'DEFINITIVO',  1);
 
 -- 11. Pagos de Estudiantes Demo (Periodo 2025-I)
 INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES
@@ -175,32 +189,43 @@ INSERT OR IGNORE INTO usuarios (id, username, email, password_hash, rol, nombre_
   (124, 'est.carga24', 'carga24@unsch.edu.pe', 'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Estudiante Carga 24', 1),
   (125, 'est.carga25', 'carga25@unsch.edu.pe', 'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Estudiante Carga 25', 1);
 
-INSERT OR IGNORE INTO estudiantes (id, usuario_id, codigo_estudiante, dni, programa_id, plan_id, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica) VALUES
-  (101, 101, '202590001', '79000001', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (102, 102, '202590002', '79000002', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (103, 103, '202590003', '79000003', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (104, 104, '202590004', '79000004', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (105, 105, '202590005', '79000005', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (106, 106, '202590006', '79000006', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (107, 107, '202590007', '79000007', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (108, 108, '202590008', '79000008', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (109, 109, '202590009', '79000009', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (110, 110, '202590010', '79000010', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (111, 111, '202590011', '79000011', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (112, 112, '202590012', '79000012', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (113, 113, '202590013', '79000013', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (114, 114, '202590014', '79000014', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (115, 115, '202590015', '79000015', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (116, 116, '202590016', '79000016', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (117, 117, '202590017', '79000017', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (118, 118, '202590018', '79000018', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (119, 119, '202590019', '79000019', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (120, 120, '202590020', '79000020', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (121, 121, '202590021', '79000021', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (122, 122, '202590022', '79000022', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (123, 123, '202590023', '79000023', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (124, 124, '202590024', '79000024', 1, 1, 7, 400, 13.5, 'REGULAR'),
-  (125, 125, '202590025', '79000025', 1, 1, 7, 400, 13.5, 'REGULAR');
+INSERT OR IGNORE INTO estudiantes (id, usuario_id, codigo_estudiante, dni, programa_id, plan_id, anio_ingreso, periodo_ingreso, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica) VALUES
+  (101, 101, '27229001', '79000001', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (102, 102, '27229002', '79000002', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (103, 103, '27229003', '79000003', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (104, 104, '27229004', '79000004', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (105, 105, '27229005', '79000005', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (106, 106, '27229006', '79000006', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (107, 107, '27229007', '79000007', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (108, 108, '27229008', '79000008', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (109, 109, '27229009', '79000009', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (110, 110, '27229010', '79000010', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (111, 111, '27229011', '79000011', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (112, 112, '27229012', '79000012', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (113, 113, '27229013', '79000013', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (114, 114, '27229014', '79000014', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (115, 115, '27229015', '79000015', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (116, 116, '27229016', '79000016', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (117, 117, '27229017', '79000017', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (118, 118, '27229018', '79000018', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (119, 119, '27229019', '79000019', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (120, 120, '27229020', '79000020', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (121, 121, '27229021', '79000021', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (122, 122, '27229022', '79000022', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (123, 123, '27229023', '79000023', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (124, 124, '27229024', '79000024', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR'),
+  (125, 125, '27229025', '79000025', 1, 1, 2022, '2022-I', 7, 400, 13.5, 'REGULAR');
+
+INSERT OR IGNORE INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_id, serie, ciclo, condicion_academica) VALUES
+  (101, 2, 1, 400, 7, 'REGULAR'), (102, 2, 1, 400, 7, 'REGULAR'), (103, 2, 1, 400, 7, 'REGULAR'),
+  (104, 2, 1, 400, 7, 'REGULAR'), (105, 2, 1, 400, 7, 'REGULAR'), (106, 2, 1, 400, 7, 'REGULAR'),
+  (107, 2, 1, 400, 7, 'REGULAR'), (108, 2, 1, 400, 7, 'REGULAR'), (109, 2, 1, 400, 7, 'REGULAR'),
+  (110, 2, 1, 400, 7, 'REGULAR'), (111, 2, 1, 400, 7, 'REGULAR'), (112, 2, 1, 400, 7, 'REGULAR'),
+  (113, 2, 1, 400, 7, 'REGULAR'), (114, 2, 1, 400, 7, 'REGULAR'), (115, 2, 1, 400, 7, 'REGULAR'),
+  (116, 2, 1, 400, 7, 'REGULAR'), (117, 2, 1, 400, 7, 'REGULAR'), (118, 2, 1, 400, 7, 'REGULAR'),
+  (119, 2, 1, 400, 7, 'REGULAR'), (120, 2, 1, 400, 7, 'REGULAR'), (121, 2, 1, 400, 7, 'REGULAR'),
+  (122, 2, 1, 400, 7, 'REGULAR'), (123, 2, 1, 400, 7, 'REGULAR'), (124, 2, 1, 400, 7, 'REGULAR'),
+  (125, 2, 1, 400, 7, 'REGULAR');
 
 INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES
   (101, 2, 'BN-2025-90001', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
@@ -232,3 +257,23 @@ INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concep
 -- Evento inicial en auditoria
 INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
 VALUES (1, 'SEED_INICIAL', 'periodos_academicos', '2025-I', 'EXITO', '{"mensaje":"Semilla institucional UNSCH aplicada"}', '127.0.0.1');
+
+-- Cronograma y publicación explícitos para la demostración local.
+INSERT OR IGNORE INTO ventanas_matricula (periodo_id, condicion_academica, cohorte, inicio_iso, cierre_iso, habilitada_oti)
+VALUES
+  (2, 'REGULAR', 'REGULAR', '2025-03-17T08:00:00-05:00', '2099-12-31T23:59:59-05:00', 1),
+  (2, 'TERCIO_SUPERIOR', 'REGULAR', '2025-03-17T08:00:00-05:00', '2099-12-31T23:59:59-05:00', 1);
+
+INSERT OR IGNORE INTO bloques_oferta (periodo_id, escuela_id, plan_id, serie, paridad_semestre, cohorte, estado, electivos_ids_json, publicado_at)
+VALUES
+  (2, 1, 1, 300, 'IMPAR', 'REGULAR', 'PUBLICADO', '[]', '2025-03-17T08:00:00-05:00'),
+  (2, 1, 1, 400, 'IMPAR', 'REGULAR', 'PUBLICADO', '[10,11]', '2025-03-17T08:00:00-05:00'),
+  (2, 2, 2, 200, 'IMPAR', 'REGULAR', 'PUBLICADO', '[]', '2025-03-17T08:00:00-05:00');
+
+UPDATE perfil_academico_periodo SET invicto_acreditado = 1 WHERE estudiante_id = 2 AND periodo_id = 2;
+UPDATE perfil_academico_periodo SET creditos_obligatorios = 19 WHERE estudiante_id = 1 AND periodo_id = 2;
+INSERT INTO politicas_academicas (periodo_id, plan_id, condicion_academica, max_creditos, version, vigente)
+SELECT 2, 1, 'TERCIO_SUPERIOR', 26, 1, 1
+WHERE NOT EXISTS (
+  SELECT 1 FROM politicas_academicas WHERE periodo_id = 2 AND plan_id = 1 AND condicion_academica = 'TERCIO_SUPERIOR'
+);

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiClient, getStoredToken, setStoredToken } from '../api/client.ts';
+import { apiClient, ApiError, getStoredToken, setStoredToken } from '../api/client.ts';
 import type { EnrollmentReceipt, PaymentRecord, StudentProfile, UserSession } from '../shared.ts';
 
 interface AuthContextValue {
@@ -39,12 +39,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(me.profile);
       setPayment(me.payment);
       setReceipt(me.receipt);
-    } catch {
-      setStoredToken(null);
-      setUser(null);
-      setProfile(null);
-      setPayment(null);
-      setReceipt(null);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setStoredToken(null);
+        setUser(null);
+        setProfile(null);
+        setPayment(null);
+        setReceipt(null);
+      }
     } finally {
       setLoading(false);
     }

@@ -94,6 +94,7 @@ export interface SchoolStructureItem {
   id: number;
   facultadId: number;
   codigo: string;
+  codigoNumerico?: string | null;
   nombre: string;
   prefijoCurso: string;
   duracionAnios: number;
@@ -113,12 +114,34 @@ export interface FacultyStructureItem {
   escuelas: SchoolStructureItem[];
 }
 
+export type KardexActStatus = 'DEFINITIVO' | 'PROVISIONAL' | 'ANULADO';
+
+export interface SchoolPrefixEntry {
+  prefijo: string;
+  escuelaId: number;
+  escuelaCodigo: string;
+  escuelaNombre: string;
+  programaId: number | null;
+  programaNombre: string | null;
+}
+
+export interface ParsedStudentCode {
+  raw: string;
+  prefijoEscuela: string;
+  anioIngresoDosDigitos: string;
+  anioIngreso: number;
+  correlativo: string;
+}
+
 export interface StudentApprovedCourse {
   cursoId: number;
   codigo: string;
   nombre: string;
   periodoCodigo: string;
   nota: number;
+  estadoActa?: KardexActStatus;
+  planId?: number | null;
+  aprobadoDefinitivo?: boolean;
 }
 
 export interface StudentProfile {
@@ -132,18 +155,31 @@ export interface StudentProfile {
   facultad: string;
   escuela: string;
   escuelaCodigo: string;
+  escuelaCodigoNumerico?: string | null;
+  programaId?: number | null;
   programa: string;
+  planId?: number | null;
   planCodigo: string;
-  cicloActual: number;
+  anioIngreso: number | null;
+  periodoIngreso: string | null;
+  periodoCodigo: string | null;
+  creditosObligatorios: number | null;
+  invictoAcreditado: boolean;
+  serieActual: CourseSeries | null;
+  cicloActual: number | null;
   promedioPonderado: number;
   condicionAcademica: AcademicCondition;
   creditosMinimos: number;
   creditosMaximos: number;
+  perfilCompleto: boolean;
+  perfilIncidencias: string[];
   aprobadosCursoIds: number[];
   aprobadosDetalle: StudentApprovedCourse[];
+  kardexHistorial?: StudentApprovedCourse[];
 }
 
 export interface PaymentRecord {
+  simulacionDisponible?: boolean;
   id: number;
   estudianteId: number;
   periodoId: number;

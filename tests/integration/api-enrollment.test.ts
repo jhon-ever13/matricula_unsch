@@ -1,27 +1,34 @@
 import assert from 'node:assert/strict';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { getStudentTurnInfo } from '../../apps/api/src/modules/enrollment/enrollment.service.ts';
 import { D1SqliteAdapter } from '../../apps/api/src/db/d1-sqlite-adapter.ts';
 import type { Env } from '../../apps/api/src/db/d1-types.ts';
 import { computeHmacSha256Hex } from '../../apps/api/src/modules/auth/crypto.ts';
-import {
-  buildIzipaySignatureMessage,
-  DEFAULT_IZIPAY_SANDBOX_HASH_KEY,
-} from '../../apps/api/src/modules/payments/payments.service.ts';
 import { createWorkerHandler } from '../../apps/api/src/worker.ts';
-import { resetSqliteDatabase } from '../../scripts/db-reset.mjs';
+import { migrateSqliteDatabase, resetSqliteDatabase } from '../../scripts/db-reset.mjs';
 
+const TEST_IZIPAY_HASH_KEY = 'clave-sintetica-solo-para-pruebas';
 const TEST_DB_PATH = resolve(process.cwd(), 'database/test-integration.sqlite');
 
-function setupTestContext() {
+function setupTestContext(options: { even?: boolean; paymentMode?: string } = {}) {
   resetSqliteDatabase(TEST_DB_PATH);
   const adapter = new D1SqliteAdapter(TEST_DB_PATH);
+  if (options.even) {
+    void adapter.exec(`
+      UPDATE periodos_academicos SET codigo = '2026-2' WHERE id = 2;
+      UPDATE bloques_oferta SET paridad_semestre = 'PAR', electivos_ids_json = '[]' WHERE periodo_id = 2;
+      UPDATE perfil_academico_periodo SET ciclo = 8 WHERE periodo_id = 2 AND serie = 400;
+    `);
+  }
   const worker = createWorkerHandler();
   const env: Env = {
     DB: adapter,
     JWT_SECRET: 'test-jwt-secret-unsch-2025',
-    IZIPAY_MODE: 'SIMULATOR',
+    IZIPAY_MODE: options.paymentMode ?? 'SIMULATOR',
+    IZIPAY_HASH_KEY: TEST_IZIPAY_HASH_KEY,
   };
 
   async function apiRequest(
@@ -65,6 +72,46 @@ function setupTestContext() {
   return { adapter, apiRequest, loginAs, cleanup };
 }
 
+test('la migración de una base existente conserva actas, matrículas y ocupación', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(readFileSync(new URL('../../database/migrations/0001_initial_schema.sql', import.meta.url), 'utf8'));
+    db.exec(`
+      INSERT INTO facultades (id, codigo, nombre) VALUES (1, 'F', 'Facultad');
+      INSERT INTO escuelas (id, facultad_id, codigo, nombre) VALUES (1, 1, 'EPIS', 'Sistemas');
+      INSERT INTO programas (id, escuela_id, codigo, nombre, grado) VALUES (1, 1, 'EPIS', 'Sistemas', 'Grado');
+      INSERT INTO planes_estudio (id, programa_id, codigo, anio) VALUES (1, 1, '2018-R', 2018);
+      INSERT INTO periodos_academicos (id, codigo, nombre, fecha_inicio, fecha_fin, estado)
+        VALUES (1, '2025-I', 'Periodo de prueba', '2025-01-01', '2025-06-01', 'CERRADO');
+      INSERT INTO cursos (id, codigo, nombre) VALUES (1, 'IS-101', 'Curso');
+      INSERT INTO usuarios (id, username, email, password_hash, rol, nombre_completo)
+        VALUES (1, 'titular', 'titular@example.test', 'fixture', 'ESTUDIANTE', 'Estudiante');
+      INSERT INTO estudiantes (id, usuario_id, codigo_estudiante, dni, programa_id, plan_id)
+        VALUES (1, 1, '202000001', '00000001', 1, 1);
+      INSERT INTO kardex_aprobados (estudiante_id, curso_id, periodo_codigo, nota)
+        VALUES (1, 1, '2024-I', 16);
+      INSERT INTO secciones (id, curso_id, periodo_id, escuela_id, codigo_seccion, docente, aula, capacidad_maxima, vacantes_ocupadas)
+        VALUES (1, 1, 1, 1, 'A', 'Docente', 'Aula', 2, 1);
+      INSERT INTO matriculas (id, codigo_verificacion, estudiante_id, periodo_id, total_creditos, idempotency_key)
+        VALUES (1, 'MAT-ANTERIOR', 1, 1, 4, 'clave-anterior');
+      INSERT INTO detalle_matricula (matricula_id, seccion_id, creditos) VALUES (1, 1, 4);
+    `);
+    migrateSqliteDatabase(db, true);
+    migrateSqliteDatabase(db, true);
+    assert.equal(db.prepare('SELECT codigo_verificacion FROM matriculas').get()?.codigo_verificacion, 'MAT-ANTERIOR');
+    assert.equal(db.prepare('SELECT COUNT(*) AS total FROM detalle_matricula').get()?.total, 1);
+    assert.equal(db.prepare('SELECT vacantes_ocupadas FROM secciones').get()?.vacantes_ocupadas, 1);
+    assert.equal(db.prepare('SELECT estado_acta FROM kardex_aprobados').get()?.estado_acta, 'DEFINITIVO');
+    assert.equal(db.prepare('SELECT plan_id FROM kardex_aprobados').get()?.plan_id, 1);
+    assert.equal(db.prepare('SELECT codigo_estudiante FROM estudiantes').get()?.codigo_estudiante, '202000001');
+    assert.throws(() => db.exec("UPDATE estudiantes SET codigo_estudiante = '1234567'"), /CODIGO_ESTUDIANTE_INVALIDO/);
+    db.exec("UPDATE estudiantes SET codigo_estudiante = '27200001'");
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally {
+    db.close();
+  }
+});
+
 test('Integracion: cache selectiva HIT/MISS, invalidacion administrativa y proteccion no-store', async () => {
   const { apiRequest, loginAs, cleanup } = setupTestContext();
   try {
@@ -76,16 +123,16 @@ test('Integracion: cache selectiva HIT/MISS, invalidacion administrativa y prote
     assert.equal(second.status, 200);
     assert.equal(second.headers.get('X-Cache-Status'), 'HIT');
 
-    const studentToken = await loginAs('202100452');
+    const studentToken = await loginAs('27220452');
     const privateRes = await apiRequest('/api/offerings', { token: studentToken });
     assert.equal(privateRes.status, 200);
     assert.equal(privateRes.headers.get('Cache-Control'), 'private, no-store');
 
     const adminToken = await loginAs('admin.oti');
-    const patchRes = await apiRequest('/api/admin/sections/3/capacity', {
-      method: 'PATCH',
+    const patchRes = await apiRequest('/api/admin/sections/3/expand', {
+      method: 'POST',
       token: adminToken,
-      body: { capacidadMaxima: 25 },
+      body: { incremento: 5, expectedCapacidad: 20, motivo: 'Prueba de invalidación de caché' },
     });
     assert.equal(patchRes.status, 200);
 
@@ -98,14 +145,17 @@ test('Integracion: cache selectiva HIT/MISS, invalidacion administrativa y prote
 });
 
 test('Integracion: autenticacion, RBAC (401/403) y bloqueo por prerrequisito y cruce horario', async () => {
-  const { apiRequest, loginAs, cleanup } = setupTestContext();
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
   try {
     const unauth = await apiRequest('/api/offerings');
     assert.equal(unauth.status, 401);
 
-    const studentToken = await loginAs('202100452');
+    const studentToken = await loginAs('27220452');
     const forbidden = await apiRequest('/api/admin/overview', { token: studentToken });
     assert.equal(forbidden.status, 403);
+
+    await adapter.exec(`UPDATE periodos_academicos SET codigo = '2026-2' WHERE id = 2;
+      UPDATE bloques_oferta SET paridad_semestre = 'PAR' WHERE periodo_id = 2;`);
 
     // IS-405 (seccion 8) requiere IS-403 (no aprobado para 202100452)
     const prereqFail = await apiRequest('/api/enrollments/confirm', {
@@ -115,6 +165,9 @@ test('Integracion: autenticacion, RBAC (401/403) y bloqueo por prerrequisito y c
     });
     assert.equal(prereqFail.status, 422);
     assert.equal(prereqFail.json.code, 'PRERREQUISITO_PENDIENTE');
+
+    await adapter.exec(`UPDATE periodos_academicos SET codigo = '2025-I' WHERE id = 2;
+      UPDATE bloques_oferta SET paridad_semestre = 'IMPAR' WHERE periodo_id = 2;`);
 
     // Cruce horario (RF-06 / CA-02): IS-402 A (id 4) Lunes 09:00-11:00 vs IS-404 A (id 6) Lunes 09:30-11:30 -> 422 CRUCE_HORARIO
     const conflictFail = await apiRequest('/api/enrollments/confirm', {
@@ -132,13 +185,14 @@ test('Integracion: autenticacion, RBAC (401/403) y bloqueo por prerrequisito y c
 test('Integracion: pago PENDIENTE impide confirmar y simulador APROBADO habilita matricula + constancia + idempotencia', async () => {
   const { apiRequest, loginAs, cleanup } = setupTestContext();
   try {
-    const token = await loginAs('202200890');
+    const token = await loginAs('27220452');
+    await apiRequest('/api/payments/simulate', { method: 'POST', token, body: { estado: 'PENDIENTE' } });
 
     // 1. Con pago PENDIENTE rechaza con 422 PAGO_PENDIENTE (CU-05 paso 2.E)
     const blocked = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token,
-      body: { seccionIds: [1, 2], idempotencyKey: 'key-pay-block-0001' },
+      body: { seccionIds: [4, 2], idempotencyKey: 'key-pay-block-0001' },
     });
     assert.equal(blocked.status, 422);
     assert.equal(blocked.json.code, 'PAGO_PENDIENTE');
@@ -152,12 +206,12 @@ test('Integracion: pago PENDIENTE impide confirmar y simulador APROBADO habilita
     assert.equal(simOk.status, 200);
     assert.equal(simOk.json.payment.estado, 'APROBADO');
 
-    // 3. Confirmar secciones compatibles (IS-341 A [1], IS-401 A [2], IS-406 U [9])
+    // 3. Confirmar secciones compatibles (IS-402 A [4], IS-401 A [2], IS-406 U [9])
     const idemKey = 'key-idem-202200890-0001';
     const confirm1 = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token,
-      body: { seccionIds: [1, 2, 9], idempotencyKey: idemKey },
+      body: { seccionIds: [4, 2, 9], idempotencyKey: idemKey },
     });
     assert.equal(confirm1.status, 201);
     assert.equal(confirm1.json.idempotentReplay, false);
@@ -168,7 +222,7 @@ test('Integracion: pago PENDIENTE impide confirmar y simulador APROBADO habilita
     const confirm2 = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token,
-      body: { seccionIds: [1, 2, 9], idempotencyKey: idemKey },
+      body: { seccionIds: [4, 2, 9], idempotencyKey: idemKey },
     });
     assert.equal(confirm2.status, 200);
     assert.equal(confirm2.json.idempotentReplay, true);
@@ -188,21 +242,21 @@ test('Integracion: rollback atomico multi-seccion cuando una seccion tiene 0 vac
   const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
   try {
     const before = await adapter
-      .prepare('SELECT vacantes_ocupadas FROM secciones WHERE id = 1')
+      .prepare('SELECT vacantes_ocupadas FROM secciones WHERE id = 4')
       .first<{ vacantes_ocupadas: number }>();
 
-    const token = await loginAs('202100452');
-    // Seccion 1 (IS-341 A, con vacantes) + Seccion 3 (IS-401 B, 20/20 agotada)
+    const token = await loginAs('27220452');
+    // Seccion 4 (IS-402 A, con vacantes) + Seccion 3 (IS-401 B, 20/20 agotada)
     const res = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token,
-      body: { seccionIds: [1, 3], idempotencyKey: 'key-rollback-0001' },
+      body: { seccionIds: [4, 3], idempotencyKey: 'key-rollback-0001' },
     });
     assert.equal(res.status, 409);
     assert.equal(res.json.code, 'VACANTES_AGOTADAS');
 
     const after = await adapter
-      .prepare('SELECT vacantes_ocupadas FROM secciones WHERE id = 1')
+      .prepare('SELECT vacantes_ocupadas FROM secciones WHERE id = 4')
       .first<{ vacantes_ocupadas: number }>();
     assert.equal(after?.vacantes_ocupadas, before?.vacantes_ocupadas);
 
@@ -215,8 +269,71 @@ test('Integracion: rollback atomico multi-seccion cuando una seccion tiene 0 vac
   }
 });
 
-test('Integracion: carrera de ultima vacante (25 estudiantes compitiendo por 5 cupos de IS-408 K)', async () => {
+test('CA-07: un fallo en el segundo detalle revierte cupos, idempotencia y auditoría de éxito', async () => {
   const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const token = await loginAs('27220452');
+    const occupancy = () => adapter.prepare(
+      'SELECT id, vacantes_ocupadas FROM secciones WHERE id IN (2, 4) ORDER BY id',
+    ).all();
+    const before = (await occupancy()).results;
+    await adapter.exec(`CREATE TRIGGER forzar_error_confirmacion BEFORE INSERT ON detalle_matricula
+      WHEN EXISTS (SELECT 1 FROM detalle_matricula WHERE matricula_id = NEW.matricula_id)
+      BEGIN SELECT RAISE(ABORT, 'Segundo detalle rechazado por la prueba'); END;`);
+
+    const body = { seccionIds: [2, 4], idempotencyKey: 'ca07-rollback-transaccional' };
+    const failed = await apiRequest('/api/enrollments/confirm', { method: 'POST', token, body });
+    assert.equal(failed.status, 500);
+    assert.deepEqual((await occupancy()).results, before);
+    assert.equal(await adapter.prepare('SELECT COUNT(*) AS total FROM matriculas').first<number>('total'), 0);
+    assert.equal(await adapter.prepare('SELECT COUNT(*) AS total FROM detalle_matricula').first<number>('total'), 0);
+    assert.equal(await adapter.prepare(
+      "SELECT COUNT(*) AS total FROM auditoria WHERE accion = 'CONFIRMAR_MATRICULA' AND resultado = 'EXITO'",
+    ).first<number>('total'), 0);
+
+    await adapter.exec('DROP TRIGGER forzar_error_confirmacion');
+    const confirmed = await apiRequest('/api/enrollments/confirm', { method: 'POST', token, body });
+    assert.equal(confirmed.status, 201);
+    await adapter.exec("UPDATE horarios SET aula_detalle = 'Aula modificada' WHERE seccion_id = 2");
+    const recovery = await apiRequest('/api/enrollments/my-receipt', { token });
+    assert.deepEqual(recovery.json.receipt, confirmed.json.receipt);
+  } finally {
+    cleanup();
+  }
+});
+
+test('CA-09 y CA-11: límites exactos del turno y bloqueo sin ventana asignada', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const token = await loginAs('27220452');
+    await adapter.exec(`UPDATE ventanas_matricula
+      SET inicio_iso = '2026-12-02T08:00:00-05:00', cierre_iso = '2026-12-02T10:00:00-05:00'
+      WHERE periodo_id = 2 AND condicion_academica = 'REGULAR'`);
+    assert.equal((await getStudentTurnInfo(adapter, 1, '2026-12-02T12:59:59.999Z'))?.puedeConfirmar, false);
+    assert.equal((await getStudentTurnInfo(adapter, 1, '2026-12-02T13:00:00Z'))?.puedeConfirmar, true);
+    assert.equal((await getStudentTurnInfo(adapter, 1, '2026-12-02T15:00:00Z'))?.puedeConfirmar, false);
+    await adapter.exec("DELETE FROM ventanas_matricula WHERE periodo_id = 2 AND condicion_academica = 'REGULAR'");
+
+    const offer = await apiRequest('/api/offerings', { token });
+    assert.deepEqual(offer.json.data.sections, []);
+    assert.deepEqual(offer.json.data.courses, []);
+    assert.deepEqual((await apiRequest('/api/offerings/alternatives?cursoId=5', { token })).json.data.alternatives, []);
+    const selection = await apiRequest('/api/enrollments/validate', { method: 'POST', token, body: { seccionIds: [2] } });
+    assert.equal(selection.json.code, 'VENTANA_CERRADA');
+    const confirmed = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST', token, body: { seccionIds: [2], idempotencyKey: 'turno-no-asignado' },
+    });
+    assert.equal(confirmed.json.code, 'VENTANA_CERRADA');
+    const profile = (await apiRequest('/api/auth/me', { token })).json.profile;
+    assert.equal(profile.periodoCodigo, '2025-I');
+    assert.equal(profile.creditosObligatorios, 19);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion: carrera de ultima vacante (25 estudiantes compitiendo por 5 cupos de IS-408 K)', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext({ even: true });
   try {
     const tokens: string[] = [];
     for (let i = 1; i <= 25; i++) {
@@ -417,14 +534,14 @@ test('Integracion: estructura completa 9 facultades, 31 escuelas y 39 planes UNS
 });
 
 test('Integracion (IT-D1-03): 30 estudiantes compitiendo por 1 sola vacante (1 exito 201 y 29 rechazos 409)', async () => {
-  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext({ even: true });
   try {
     // Reducir la seccion 12 (IS-408 K) a exactamente 1 vacante y preparar 30 estudiantes con pago APROBADO
     await adapter
       .prepare('UPDATE secciones SET capacidad_maxima = 1, vacantes_ocupadas = 0 WHERE id = 12')
       .run();
 
-    // Aprobar pago de 202200890 y 202300310 (y asegurarnos de tener 30 cuentas con acceso a plan 1)
+    // Preparar 5 cuentas adicionales de carga con codigo UNSCH de 8 digitos (prefijo 27 = EPIS) y perfil de periodo
     const sampleUser = await adapter
       .prepare("SELECT password_hash FROM usuarios WHERE username = 'est.carga01' LIMIT 1")
       .first<{ password_hash: string }>();
@@ -432,7 +549,7 @@ test('Integracion (IT-D1-03): 30 estudiantes compitiendo por 1 sola vacante (1 e
 
     for (let i = 26; i <= 30; i++) {
       const uname = `est.carga${String(i).padStart(2, '0')}`;
-      const code = `202499${String(i).padStart(3, '0')}`;
+      const code = `272499${String(i).padStart(2, '0')}`;
       const dni = `799999${String(i).padStart(2, '0')}`;
       await adapter
         .prepare(
@@ -447,8 +564,8 @@ test('Integracion (IT-D1-03): 30 estudiantes compitiendo por 1 sola vacante (1 e
         .first<{ id: number }>();
       await adapter
         .prepare(
-          `INSERT INTO estudiantes (usuario_id, codigo_estudiante, dni, programa_id, plan_id, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica)
-           VALUES (?, ?, ?, 1, 1, 7, 400, 14.0, 'REGULAR')`,
+          `INSERT INTO estudiantes (usuario_id, codigo_estudiante, dni, programa_id, plan_id, anio_ingreso, periodo_ingreso, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica)
+           VALUES (?, ?, ?, 1, 1, 2024, '2024-I', 7, 400, 14.0, 'REGULAR')`,
         )
         .bind(u!.id, code, dni)
         .run();
@@ -456,6 +573,13 @@ test('Integracion (IT-D1-03): 30 estudiantes compitiendo por 1 sola vacante (1 e
         .prepare('SELECT id FROM estudiantes WHERE usuario_id = ? LIMIT 1')
         .bind(u!.id)
         .first<{ id: number }>();
+      await adapter
+        .prepare(
+          `INSERT INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_id, serie, ciclo, condicion_academica)
+           VALUES (?, 2, 1, 400, 7, 'REGULAR')`,
+        )
+        .bind(est!.id)
+        .run();
       await adapter
         .prepare(
           `INSERT INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela)
@@ -517,7 +641,7 @@ test('Integracion (IT-D1-03): 30 estudiantes compitiendo por 1 sola vacante (1 e
 test('Integracion: cabecera Idempotency-Key, conflicto por distinta huella (409) y revocacion de sesion (logout)', async () => {
   const { apiRequest, loginAs, cleanup } = setupTestContext();
   try {
-    const token = await loginAs('202100452');
+    const token = await loginAs('27220452');
 
     // Confirmar usando cabecera Idempotency-Key (sin pasarla en body)
     const idemHeader = 'hdr-idem-202100452-001';
@@ -525,7 +649,7 @@ test('Integracion: cabecera Idempotency-Key, conflicto por distinta huella (409)
       method: 'POST',
       token,
       headers: { 'Idempotency-Key': idemHeader },
-      body: { seccionIds: [1, 2] },
+      body: { seccionIds: [4, 2] },
     });
     assert.equal(ok1.status, 201);
 
@@ -534,7 +658,7 @@ test('Integracion: cabecera Idempotency-Key, conflicto por distinta huella (409)
       method: 'POST',
       token,
       headers: { 'Idempotency-Key': idemHeader },
-      body: { seccionIds: [2, 1] },
+      body: { seccionIds: [2, 4] },
     });
     assert.equal(replay.status, 200);
     assert.equal(replay.json.idempotentReplay, true);
@@ -544,7 +668,7 @@ test('Integracion: cabecera Idempotency-Key, conflicto por distinta huella (409)
       method: 'POST',
       token,
       headers: { 'Idempotency-Key': idemHeader },
-      body: { seccionIds: [1, 9] },
+      body: { seccionIds: [4, 9] },
     });
     assert.equal(conflict.status, 409);
     assert.equal(conflict.json.code, 'IDEMPOTENCY_CONFLICT');
@@ -565,10 +689,10 @@ test('Integracion: cabecera Idempotency-Key, conflicto por distinta huella (409)
 });
 
 test('Integracion: flujo Izipay Sandbox (orden, firma HMAC, rechazo, incierto, aprobacion, duplicado y titularidad)', async () => {
-  const { apiRequest, loginAs, cleanup } = setupTestContext();
+  const { apiRequest, loginAs, cleanup } = setupTestContext({ paymentMode: 'IZIPAY_SANDBOX' });
   try {
-    const tokenOwner = await loginAs('202200890');
-    const tokenOther = await loginAs('202100452');
+    const tokenOwner = await loginAs('27220890');
+    const tokenOther = await loginAs('27220452');
 
     // 1. Crear orden de pago desde el servidor
     const orderRes = await apiRequest('/api/payments/orders', {
@@ -576,7 +700,7 @@ test('Integracion: flujo Izipay Sandbox (orden, firma HMAC, rechazo, incierto, a
       token: tokenOwner,
     });
     assert.equal(orderRes.status, 201);
-    const order = orderRes.json.order;
+    let order = orderRes.json.order;
     const checkout = orderRes.json.checkout;
     assert.equal(order.estado, 'PENDIENTE');
     assert.equal(checkout.currency, 'PEN');
@@ -593,48 +717,31 @@ test('Integracion: flujo Izipay Sandbox (orden, firma HMAC, rechazo, incierto, a
     assert.equal(ownOrder.status, 200);
     assert.equal(ownOrder.json.order.orderNumber, order.orderNumber);
 
-    // 3. Firma invalida -> 401 FIRMA_INVALIDA
+    async function signResult(status: string, amount = order.monto, txId = 'TXN-001') {
+      const payloadHttp = JSON.stringify({
+        code: status,
+        transactionId: txId,
+        response: {
+          merchant: { merchantCode: checkout.merchantCode },
+          order: [{ orderNumber: order.orderNumber, amount: amount.toFixed(2), currency: 'PEN' }],
+        },
+      });
+      const digest = await computeHmacSha256Hex(payloadHttp, TEST_IZIPAY_HASH_KEY);
+      return { payloadHttp, signature: Buffer.from(digest, 'hex').toString('base64') };
+    }
+
+    const validResult = await signResult('00');
     const badSig = await apiRequest('/api/payments/izipay/result', {
       method: 'POST',
-      body: {
-        orderNumber: order.orderNumber,
-        transactionId: 'TXN-BAD-001',
-        merchantCode: checkout.merchantCode,
-        amount: order.monto,
-        currency: 'PEN',
-        status: 'AUTHORIZED',
-        signature: '0'.repeat(64),
-      },
+      body: { ...validResult, signature: '0'.repeat(64) },
     });
     assert.equal(badSig.status, 401);
     assert.equal(badSig.json.code, 'FIRMA_INVALIDA');
 
-    // Helper para firmar con la clave del entorno de prueba
-    async function signResult(status: string, amount = order.monto, txId = 'TXN-001') {
-      const msg = buildIzipaySignatureMessage({
-        orderNumber: order.orderNumber,
-        transactionId: txId,
-        merchantCode: checkout.merchantCode,
-        amount,
-        currency: 'PEN',
-        status,
-      });
-      const signature = await computeHmacSha256Hex(msg, DEFAULT_IZIPAY_SANDBOX_HASH_KEY);
-      return {
-        orderNumber: order.orderNumber,
-        transactionId: txId,
-        merchantCode: checkout.merchantCode,
-        amount,
-        currency: 'PEN',
-        status,
-        signature,
-      };
-    }
-
     // 4. Discrepancia de monto -> 400 DISCREPANCIA_ORDEN
     const badAmount = await apiRequest('/api/payments/izipay/result', {
       method: 'POST',
-      body: await signResult('AUTHORIZED', 1.0, 'TXN-TAMPER-001'),
+      body: await signResult('00', 1.0, 'TXN-TAMPER-001'),
     });
     assert.equal(badAmount.status, 400);
     assert.equal(badAmount.json.code, 'DISCREPANCIA_ORDEN');
@@ -642,24 +749,34 @@ test('Integracion: flujo Izipay Sandbox (orden, firma HMAC, rechazo, incierto, a
     // 5. Resultado incierto permanece PENDIENTE
     const uncertain = await apiRequest('/api/payments/izipay/result', {
       method: 'POST',
-      body: await signResult('UNCERTAIN', order.monto, 'TXN-UNC-001'),
+      body: await signResult('021', order.monto, 'TXN-UNC-001'),
     });
     assert.equal(uncertain.status, 200);
     assert.equal(uncertain.json.order.estado, 'PENDIENTE');
 
+    const pendingRetry = await apiRequest('/api/payments/orders', { method: 'POST', token: tokenOwner });
+    assert.equal(pendingRetry.json.order.id, order.id);
+    assert.equal(await apiRequest('/api/payments/simulate', {
+      method: 'POST', token: tokenOwner, body: { estado: 'APROBADO' },
+    }).then((result) => result.status), 403);
+
     // 6. Resultado rechazado actualiza a RECHAZADO
     const declined = await apiRequest('/api/payments/izipay/result', {
       method: 'POST',
-      body: await signResult('DECLINED', order.monto, 'TXN-DEC-001'),
+      body: await signResult('DECLINED', order.monto, 'TXN-UNC-001'),
     });
     assert.equal(declined.status, 200);
     assert.equal(declined.json.order.estado, 'RECHAZADO');
     assert.equal(declined.json.payment.estado, 'RECHAZADO');
 
+    const nextAttempt = await apiRequest('/api/payments/orders', { method: 'POST', token: tokenOwner });
+    assert.notEqual(nextAttempt.json.order.id, order.id);
+    order = nextAttempt.json.order;
+
     // 7. Resultado aprobado actualiza orden y pagos a APROBADO
     const approved = await apiRequest('/api/payments/izipay/result', {
       method: 'POST',
-      body: await signResult('AUTHORIZED', order.monto, 'TXN-OK-001'),
+      body: await signResult('00', order.monto, 'TXN-OK-001'),
     });
     assert.equal(approved.status, 200);
     assert.equal(approved.json.duplicate, false);
@@ -691,7 +808,7 @@ test('Integracion: rutas alias del contrato SDD (/api/public/structure, /api/pub
     assert.equal(schedRes.status, 200);
     assert.ok(Array.isArray(schedRes.json.data.sections));
 
-    const studentToken = await loginAs('202100452');
+    const studentToken = await loginAs('27220452');
     const eligibleRes = await apiRequest('/api/academic/eligible-courses', { token: studentToken });
     assert.equal(eligibleRes.status, 200);
     assert.equal(eligibleRes.headers.get('Cache-Control'), 'private, no-store');
@@ -715,7 +832,7 @@ test('Integracion (CU-01, CU-07, CU-09): cookie HttpOnly revocable, gestion de p
     // CU-01: Login devuelve Set-Cookie HttpOnly y permite autenticarse por Cookie
     const loginRes = await apiRequest('/api/auth/login', {
       method: 'POST',
-      body: { identifier: '202100452', password: 'Unsch2025!' },
+      body: { identifier: '27220452', password: 'Unsch2025!' },
     });
     assert.equal(loginRes.status, 200);
     const setCookie = loginRes.headers.get('Set-Cookie') ?? '';
@@ -798,7 +915,7 @@ test('Integracion (CU-01, CU-07, CU-09): cookie HttpOnly revocable, gestion de p
 test('Integracion (CU-03 5.B, CU-10, CU-11, CU-12, CU-13): turno Lima, estado, borrador optimista, alternativas y conciliacion', async () => {
   const { apiRequest, loginAs, cleanup } = setupTestContext();
   try {
-    const token = await loginAs('202100452');
+    const token = await loginAs('27220452');
 
     // CU-10: Consultar turno en hora peruana America/Lima
     const turnRes = await apiRequest('/api/academic/my-turn', { token });
@@ -815,7 +932,7 @@ test('Integracion (CU-03 5.B, CU-10, CU-11, CU-12, CU-13): turno Lima, estado, b
     const save1 = await apiRequest('/api/enrollments/draft', {
       method: 'PUT',
       token,
-      body: { seccionIds: [1, 2], expectedVersion: 0 },
+      body: { seccionIds: [2, 4], expectedVersion: 0 },
     });
     assert.equal(save1.status, 200);
     assert.equal(save1.json.draft.version, 1);
@@ -823,19 +940,19 @@ test('Integracion (CU-03 5.B, CU-10, CU-11, CU-12, CU-13): turno Lima, estado, b
     const staleSave = await apiRequest('/api/enrollments/draft', {
       method: 'PUT',
       token,
-      body: { seccionIds: [1], expectedVersion: 0 },
+      body: { seccionIds: [4], expectedVersion: 0 },
     });
     assert.equal(staleSave.status, 409);
     assert.equal(staleSave.json.code, 'VERSION_OBSOLETA');
 
     const getDraft = await apiRequest('/api/enrollments/draft', { token });
     assert.equal(getDraft.status, 200);
-    assert.deepEqual(getDraft.json.draft.seccionIds, [1, 2]);
+    assert.deepEqual(getDraft.json.draft.seccionIds, [2, 4]);
     assert.equal(getDraft.json.draft.version, 1);
 
     // CU-13: Buscar alternativas compatibles para IS-401 (cursoId 5) cuando Sec B (id 3) esta agotada
-    // Sec A (id 2) tiene vacantes y no se cruza con IS-341 A (id 1)
-    const altRes = await apiRequest('/api/offerings/alternatives?cursoId=5&selectedSeccionIds=1,3', {
+    // Sec A (id 2) tiene vacantes y no se cruza con IS-402 A (id 4)
+    const altRes = await apiRequest('/api/offerings/alternatives?cursoId=5&selectedSeccionIds=4,3', {
       token,
     });
     assert.equal(altRes.status, 200);
@@ -936,7 +1053,7 @@ test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ve
     const httpsLogin = await apiRequest('/api/auth/login', {
       method: 'POST',
       headers: { 'X-Forwarded-Proto': 'https', 'X-Request-Id': 'req-trace-cf-001' },
-      body: { identifier: '202100452', password: 'Unsch2025!' },
+      body: { identifier: '27220452', password: 'Unsch2025!' },
     });
     assert.equal(httpsLogin.status, 200);
     assert.equal(httpsLogin.headers.get('X-Request-Id'), 'req-trace-cf-001');
@@ -945,12 +1062,13 @@ test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ve
     assert.ok((httpsLogin.headers.get('Set-Cookie') ?? '').includes('Secure'));
 
     const pubRes = await apiRequest('/api/public/structure');
-    assert.equal(pubRes.headers.get('Cache-Control'), 'public, max-age=30, s-maxage=30');
+    assert.equal(pubRes.headers.get('Cache-Control'), 'public, max-age=0, s-maxage=30');
 
     const studentToken = httpsLogin.json.token as string;
     const adminToken = await loginAs('admin.oti');
 
-    // 2. RF-05: /api/academic/eligible-courses excluye inelegibles (IS-405 id 8 sin IS-403) y expone motivoBloqueo
+    // 2. RF-05: /api/academic/eligible-courses excluye inelegibles (IS-401 id 2 exige nota superior en IS-303) y expone motivoBloqueo
+    await adapter.exec('UPDATE prerrequisitos SET nota_minima = 15 WHERE id = 2');
     const eligRes = await apiRequest('/api/academic/eligible-courses', { token: studentToken });
     assert.equal(eligRes.status, 200);
     const eligibleIds = (eligRes.json.data.sections as Array<{ id: number }>).map((s) => s.id);
@@ -958,9 +1076,11 @@ test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ve
       id: number;
       motivoBloqueo: string;
     }>;
-    assert.ok(!eligibleIds.includes(8), 'IS-405 no debe figurar en sections elegibles');
-    const blockedIs405 = ineligibleList.find((s) => s.id === 8);
-    assert.ok(blockedIs405?.motivoBloqueo.includes('IS-403'));
+    assert.ok(!eligibleIds.includes(2), 'IS-401 no debe figurar en sections elegibles');
+    const blockedIs405 = ineligibleList.find((s) => s.id === 2);
+    assert.ok(blockedIs405?.motivoBloqueo.includes('IS-303'));
+
+    await adapter.exec('UPDATE prerrequisitos SET nota_minima = 11 WHERE id = 2');
 
     // 3. RF-20 / CA-03: Publicar politica versionada con tope 6 cr. para REGULAR -> 8 cr. da 422 EXCESO_CREDITOS
     const pol1 = await apiRequest('/api/admin/policies', {
@@ -974,7 +1094,7 @@ test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ve
     const excessRes = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token: studentToken,
-      body: { seccionIds: [1, 2], idempotencyKey: 'key-pol-excess-001' }, // 4 + 4 = 8 cr > 6
+      body: { seccionIds: [4, 2], idempotencyKey: 'key-pol-excess-001' }, // 4 + 4 = 8 cr > 6
     });
     assert.equal(excessRes.status, 422);
     assert.equal(excessRes.json.code, 'EXCESO_CREDITOS');
@@ -991,7 +1111,7 @@ test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ve
     const okConfirm = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token: studentToken,
-      body: { seccionIds: [1, 2], idempotencyKey: 'key-ca09-confirm-001' },
+      body: { seccionIds: [4, 2], idempotencyKey: 'key-ca09-confirm-001' },
     });
     assert.equal(okConfirm.status, 201);
     const matRow = await adapter
@@ -1016,7 +1136,7 @@ test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ve
     // Con ventana cerrada: ficha (/api/auth/me) sigue visible (RF-22), pero oferta queda vacia (RF-04, RF-16)
     const meClosed = await apiRequest('/api/auth/me', { token: studentToken });
     assert.equal(meClosed.status, 200);
-    assert.equal(meClosed.json.profile.codigoEstudiante, '202100452');
+    assert.equal(meClosed.json.profile.codigoEstudiante, '27220452');
     assert.equal(meClosed.json.turn.estadoTurno, 'CERRADO');
 
     const offClosed = await apiRequest('/api/offerings', { token: studentToken });
@@ -1028,7 +1148,7 @@ test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ve
     const replayAfterClose = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token: studentToken,
-      body: { seccionIds: [1, 2], idempotencyKey: 'key-ca09-confirm-001' },
+      body: { seccionIds: [4, 2], idempotencyKey: 'key-ca09-confirm-001' },
     });
     assert.equal(replayAfterClose.status, 200);
     assert.equal(replayAfterClose.json.idempotentReplay, true);
@@ -1048,6 +1168,487 @@ test('Integracion (RF-05, RF-16, RF-20, RF-22, CA-08, CA-09, RNF-05, RNF-10): ve
     assert.equal(statusAfterClose.status, 200);
     assert.equal(statusAfterClose.json.status.estado, 'CONFIRMADA');
     assert.equal(statusAfterClose.json.status.constanciaDisponible, true);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion (CA-11 a CA-14 / RN-10 a RN-12): preparacion A/B idempotente, composicion 6 cursos ingresante / max 2 electivos y publicacion atomica con rollback', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    await adapter.exec(`DELETE FROM bloques_oferta WHERE escuela_id = 1;
+      UPDATE perfil_academico_periodo SET serie = 300, ciclo = 5 WHERE estudiante_id = 1 AND periodo_id = 2;
+      INSERT INTO periodos_academicos (id, codigo, nombre, fecha_inicio, fecha_fin, estado, fase)
+        VALUES (3, '2026-2', 'Semestre de prueba par', '2026-08-01', '2026-12-30', 'CONFIGURACION', 'Preparación');`);
+    const adminToken = await loginAs('admin.oti');
+    const studentToken = await loginAs('27220452');
+
+    // CA-17: Estudiante no puede preparar ni publicar bloques -> 403
+    const forbPrep = await apiRequest('/api/admin/offer-blocks/prepare', {
+      method: 'POST',
+      token: studentToken,
+      body: { escuelaId: 1, planId: 1, series: [200] },
+    });
+    assert.equal(forbPrep.status, 403);
+
+    // CA-13: Rechazar serie superior con 3 electivos (RN-11 max 2 electivos por serie y malla)
+    const threeElectives = await apiRequest('/api/admin/offer-blocks/prepare', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        escuelaId: 1,
+        planId: 1,
+        series: [500],
+        electivosPorSerie: { 500: [101, 102, 103] },
+      },
+    });
+    assert.equal(threeElectives.status, 422);
+    assert.equal(threeElectives.json.code, 'EXCESO_ELECTIVOS');
+
+    // CA-13: Cohorte ingresante en semestre PAR sin publicacion expresa se rechaza
+    const ingParBlocked = await apiRequest('/api/admin/offer-blocks/prepare', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        escuelaId: 1,
+        planId: 1,
+        series: [100],
+        cohorte: 'INGRESANTE',
+        paridadSemestre: 'PAR',
+        periodoId: 3,
+      },
+    });
+    assert.equal(ingParBlocked.status, 422);
+    assert.equal(ingParBlocked.json.code, 'INGRESANTE_SEMESTRE_PAR_REQUIERE_PUBLICACION_EXPRESA');
+
+    // CA-13: Cohorte ingresante en semestre IMPAR prepara exactamente 6 cursos obligatorios de ciclo I (12 secciones A y B)
+    const ingOk = await apiRequest('/api/admin/offer-blocks/prepare', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        escuelaId: 1,
+        planId: 1,
+        series: [100],
+        cohorte: 'INGRESANTE',
+        paridadSemestre: 'IMPAR',
+        capacidadInicialA: 30,
+        capacidadInicialB: 30,
+      },
+    });
+    assert.equal(ingOk.status, 201);
+    assert.equal(ingOk.json.data.cursosPreparados, 6);
+    assert.equal(ingOk.json.data.seccionesAseguradas, 12);
+
+    // CA-14: Preparar series 200 y 300 de EPIS dos veces -> idempotente, sin duplicar grupos A y B
+    const prep1 = await apiRequest('/api/admin/offer-blocks/prepare', {
+      method: 'POST',
+      token: adminToken,
+      body: { escuelaId: 1, planId: 1, series: [200, 300], cohorte: 'REGULAR' },
+    });
+    assert.equal(prep1.status, 201);
+    const countBeforeRepeat = await adapter
+      .prepare('SELECT COUNT(*) AS total FROM secciones WHERE escuela_id = 1 AND periodo_id = 2')
+      .first<{ total: number }>();
+
+    const prep2 = await apiRequest('/api/admin/offer-blocks/prepare', {
+      method: 'POST',
+      token: adminToken,
+      body: { escuelaId: 1, planId: 1, series: [200, 300], cohorte: 'REGULAR' },
+    });
+    assert.equal(prep2.status, 201);
+    const countAfterRepeat = await adapter
+      .prepare('SELECT COUNT(*) AS total FROM secciones WHERE escuela_id = 1 AND periodo_id = 2')
+      .first<{ total: number }>();
+    assert.equal(countAfterRepeat?.total, countBeforeRepeat?.total, 'Repetir preparacion no debe duplicar A/B');
+
+    // CA-11: Mientras los bloques estan en PREPARACION (no publicados), el alumno regular ve oferta vacia y su ficha visible
+    const offBeforePub = await apiRequest('/api/offerings', { token: studentToken });
+    assert.equal(offBeforePub.status, 200);
+    assert.equal(offBeforePub.json.data.turnBlocked, true);
+    assert.equal(offBeforePub.json.data.sections.length, 0);
+
+    // CA-12: Fallo en una sentencia durante la publicacion revierte todo el bloque y no registra auditoria de exito
+    await adapter.exec(`CREATE TRIGGER forzar_error_publicacion BEFORE UPDATE OF estado ON bloques_oferta
+      WHEN NEW.estado = 'PUBLICADO' AND NEW.serie = 300
+      BEGIN SELECT RAISE(ABORT, 'Prueba de rollback'); END;`);
+    const failPub = await apiRequest('/api/admin/offer-blocks/publish', {
+      method: 'POST',
+      token: adminToken,
+      body: { escuelaId: 1, planId: 1, series: [200, 300], cohorte: 'REGULAR' },
+    });
+    assert.equal(failPub.status, 500);
+
+    const stillPrep = await adapter
+      .prepare("SELECT COUNT(*) AS total FROM bloques_oferta WHERE escuela_id = 1 AND estado = 'PUBLICADO'")
+      .first<{ total: number }>();
+    assert.equal(stillPrep?.total, 0, 'Tras rollback ninguna serie debe quedar publicada');
+
+    const noSuccessAudit = await adapter
+      .prepare("SELECT COUNT(*) AS total FROM auditoria WHERE accion = 'PUBLICAR_BLOQUE_OFERTA' AND resultado = 'EXITO'")
+      .first<{ total: number }>();
+    assert.equal(noSuccessAudit?.total, 0, 'Tras rollback no debe quedar evento de exito');
+
+    await adapter.exec('DROP TRIGGER forzar_error_publicacion');
+
+    // CA-11: Publicacion exitosa conjunta de series 200 y 300 en una sola operacion
+    const pubOk = await apiRequest('/api/admin/offer-blocks/publish', {
+      method: 'POST',
+      token: adminToken,
+      body: { escuelaId: 1, planId: 1, series: [200, 300], cohorte: 'REGULAR' },
+    });
+    assert.equal(pubOk.status, 200);
+    assert.deepEqual(pubOk.json.data.seriesPublicadas, [200, 300]);
+
+    const offAfterPub = await apiRequest('/api/offerings', { token: studentToken });
+    assert.equal(offAfterPub.status, 200);
+    assert.equal(offAfterPub.json.data.turnBlocked, false);
+    assert.ok(offAfterPub.json.data.sections.length > 0);
+    assert.ok(
+      offAfterPub.json.data.sections.every((s: { serie: number; paridadSemestre: string }) =>
+        (s.serie === 200 || s.serie === 300) && s.paridadSemestre === 'IMPAR',
+      ),
+      'Solo deben aparecer cursos de series publicadas (200 y 300) y paridad IMPAR',
+    );
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion (CA-15, CA-16, CA-17 / RN-13, RN-14): ampliacion manual 30->35 con motivo, grupo B intacto, idempotencia, concurrencia y 403', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext({ even: true });
+  try {
+    const adminToken = await loginAs('admin.oti');
+    const studentToken = await loginAs('27220452');
+
+    // Preparar seccion 12 (IS-408 K) con capacidad 30 y ocupacion 30 (llena) y verificar otra seccion independiente (id 1)
+    await adapter
+      .prepare('UPDATE secciones SET capacidad_maxima = 30, vacantes_ocupadas = 30 WHERE id = 12')
+      .run();
+    const otherSecBefore = await adapter
+      .prepare('SELECT capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = 1')
+      .first<{ capacidad_maxima: number; vacantes_ocupadas: number }>();
+
+    // CA-17: Estudiante intenta ampliar -> 403
+    const forbExp = await apiRequest('/api/admin/sections/12/expand', {
+      method: 'POST',
+      token: studentToken,
+      body: { incremento: 5, motivo: 'Intento no autorizado' },
+    });
+    assert.equal(forbExp.status, 403);
+
+    // CA-17: Incremento no positivo o sin motivo -> 400
+    const badInc = await apiRequest('/api/admin/sections/12/expand', {
+      method: 'POST',
+      token: adminToken,
+      body: { incremento: 0, motivo: 'Incremento cero invalido' },
+    });
+    assert.equal(badInc.status, 400);
+    assert.equal(badInc.json.code, 'INCREMENTO_INVALIDO');
+
+    const badReason = await apiRequest('/api/admin/sections/12/expand', {
+      method: 'POST',
+      token: adminToken,
+      body: { incremento: 5, motivo: '' },
+    });
+    assert.equal(badReason.status, 400);
+    assert.equal(badReason.json.code, 'MOTIVO_REQUERIDO');
+
+    // CA-17: Reducir capacidad por debajo de ocupacion (25 < 30) se rechaza
+    const reduceFail = await apiRequest('/api/admin/sections/12/capacity', {
+      method: 'PATCH',
+      token: adminToken,
+      body: { capacidadMaxima: 25 },
+    });
+    assert.ok(reduceFail.status === 400 || reduceFail.status === 409);
+    assert.equal(reduceFail.json.code, 'CAPACIDAD_MENOR_OCUPADAS');
+
+    // CA-15: Ampliar de 30 a 35 (+5) con motivo y expectedCapacidad=30
+    const expand1 = await apiRequest('/api/admin/sections/12/expand', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        incremento: 5,
+        motivo: 'Alta demanda en serie 400 EPIS',
+        expectedCapacidad: 30,
+        idempotencyKey: 'expand-sec12-ca15-001',
+      },
+    });
+    assert.equal(expand1.status, 200);
+    assert.equal(expand1.json.data.capacidadAnterior, 30);
+    assert.equal(expand1.json.data.capacidadMaxima, 35);
+    assert.equal(expand1.json.data.vacantesOcupadas, 30);
+    assert.equal(expand1.json.data.vacantesDisponibles, 5);
+
+    // Verificar que otra seccion (id 1) quedo intacta
+    const otherSecAfter = await adapter
+      .prepare('SELECT capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = 1')
+      .first<{ capacidad_maxima: number; vacantes_ocupadas: number }>();
+    assert.deepEqual(otherSecAfter, otherSecBefore);
+
+    // Verificar auditoria con motivo, capacidad anterior y nueva (CA-15 / RN-14)
+    const auditRow = await adapter
+      .prepare("SELECT detalle_json FROM auditoria WHERE accion = 'AMPLIAR_CAPACIDAD' AND entidad_id = '12' ORDER BY id DESC LIMIT 1")
+      .first<{ detalle_json: string }>();
+    assert.ok(auditRow?.detalle_json.includes('Alta demanda en serie 400 EPIS'));
+    assert.ok(auditRow?.detalle_json.includes('"anterior":30'));
+    assert.ok(auditRow?.detalle_json.includes('"nueva":35'));
+
+    // CA-16: Reenvio idempotente con misma clave recupera el ajuste sin incrementar otra vez
+    const expandReplay = await apiRequest('/api/admin/sections/12/expand', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        incremento: 5,
+        motivo: 'Alta demanda en serie 400 EPIS',
+        expectedCapacidad: 30,
+        idempotencyKey: 'expand-sec12-ca15-001',
+      },
+    });
+    assert.equal(expandReplay.status, 200);
+    assert.equal(expandReplay.json.data.idempotentReplay, true);
+    assert.equal(expandReplay.json.data.capacidadMaxima, 35);
+
+    // CA-16: Otro envio con expectedCapacidad obsoleto (30) y sin misma clave se rechaza con 409 CAPACIDAD_DESACTUALIZADA
+    const staleExpand = await apiRequest('/api/admin/sections/12/expand', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        incremento: 5,
+        motivo: 'Segundo intento obsoleto',
+        expectedCapacidad: 30,
+      },
+    });
+    assert.equal(staleExpand.status, 409);
+    assert.equal(staleExpand.json.code, 'CAPACIDAD_DESACTUALIZADA');
+
+    // CA-16: 10 estudiantes compitiendo por las 5 plazas nuevas -> exactamente 5 exito (201), 5 rechazo (409), ocupacion = 35
+    const tokens: string[] = [];
+    for (let i = 1; i <= 10; i++) {
+      tokens.push(await loginAs(`est.carga${String(i).padStart(2, '0')}`));
+    }
+    const raceRes = await Promise.all(
+      tokens.map((token, idx) =>
+        apiRequest('/api/enrollments/confirm', {
+          method: 'POST',
+          token,
+          body: { seccionIds: [12], idempotencyKey: `ca16-post-expand-${idx + 1}` },
+        }),
+      ),
+    );
+    assert.equal(raceRes.filter((r) => r.status === 201).length, 5);
+    assert.equal(raceRes.filter((r) => r.status === 409 && r.json.code === 'VACANTES_AGOTADAS').length, 5);
+
+    const finalSec = await adapter
+      .prepare('SELECT capacidad_maxima, vacantes_ocupadas FROM secciones WHERE id = 12')
+      .first<{ capacidad_maxima: number; vacantes_ocupadas: number }>();
+    assert.equal(finalSec?.capacidad_maxima, 35);
+    assert.equal(finalSec?.vacantes_ocupadas, 35);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion (CA-18, CA-19, CA-20 / RF-22, RF-23, RF-24): codigo 8 digitos con ceros, prefijo 11 compartido, prefijo 25 ausente y progresion por periodo', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    // Catalogo oficial de prefijos UNSCH (codigo_escuelas.md)
+    const codesRes = await apiRequest('/api/public/school-codes');
+    assert.equal(codesRes.status, 200);
+    const catalog = codesRes.json.data as Array<{ prefijo: string; escuelaCodigo: string; programaId: number | null }>;
+    assert.ok(catalog.some((c) => c.prefijo === '01' && c.escuelaCodigo === 'EPAG'));
+    assert.ok(catalog.some((c) => c.prefijo === '07' && c.escuelaCodigo === 'EPAE'));
+    assert.ok(catalog.some((c) => c.prefijo === '27' && c.escuelaCodigo === 'EPIS'));
+    assert.equal(catalog.filter((c) => c.prefijo === '11').length, 2, 'Prefijo 11 debe mapear Arqueologia e Historia');
+    assert.equal(catalog.filter((c) => c.prefijo === '25').length, 0, 'Prefijo 25 queda sin asignar');
+
+    // CA-18: conservar ceros iniciales en Agronomia (01220001) y Administracion (07230315)
+    const agrToken = await loginAs('01220001');
+    const meAgr = await apiRequest('/api/auth/me', { token: agrToken });
+    assert.equal(meAgr.status, 200);
+    assert.equal(meAgr.json.profile.codigoEstudiante, '01220001');
+    assert.equal(meAgr.json.profile.escuelaCodigo, 'EPAG');
+    assert.equal(meAgr.json.profile.escuelaCodigoNumerico, '01');
+    assert.equal(meAgr.json.profile.perfilCompleto, true);
+
+    const admToken = await loginAs('07230315');
+    const meAdm = await apiRequest('/api/auth/me', { token: admToken });
+    assert.equal(meAdm.status, 200);
+    assert.equal(meAdm.json.profile.codigoEstudiante, '07230315');
+    assert.equal(meAdm.json.profile.escuelaCodigoNumerico, '07');
+
+    // CA-18: validar formato invalido y duplicado en /api/academic/student-code/validate
+    const adminToken = await loginAs('admin.oti');
+    const invalidCode = await apiRequest('/api/academic/student-code/validate?code=1220001', { token: adminToken });
+    assert.equal(invalidCode.status, 422);
+    assert.equal(invalidCode.json.error.code, 'CODIGO_ESTUDIANTE_INVALIDO');
+
+    const dupCode = await apiRequest('/api/academic/student-code/validate?code=27220452', { token: adminToken });
+    assert.equal(dupCode.status, 409);
+    assert.equal(dupCode.json.error.code, 'CODIGO_DUPLICADO');
+
+    const validNewLeadingZero = await apiRequest('/api/academic/student-code/validate?code=01220099', { token: adminToken });
+    assert.equal(validNewLeadingZero.status, 200);
+    assert.equal(validNewLeadingZero.json.data.parsed.raw, '01220099');
+    assert.equal(validNewLeadingZero.json.data.parsed.prefijoEscuela, '01');
+
+    // CA-19: prefijo compartido 11 resuelto con afiliacion confirmada vs incidencia sin afiliacion; prefijo 25 ausente
+    const arqToken = await loginAs('11220001');
+    const meArq = await apiRequest('/api/auth/me', { token: arqToken });
+    assert.equal(meArq.status, 200);
+    assert.equal(meArq.json.profile.codigoEstudiante, '11220001');
+    assert.equal(meArq.json.profile.programaId, 24);
+    assert.equal(meArq.json.profile.perfilCompleto, true);
+
+    const p11MissingAff = await apiRequest('/api/academic/student-code/validate?code=11220099', { token: adminToken });
+    assert.equal(p11MissingAff.status, 422);
+    assert.equal(p11MissingAff.json.error.code, 'AFILIACION_REQUERIDA');
+
+    const p11Historia = await apiRequest('/api/academic/student-code/validate?code=11220099&programaId=32', { token: adminToken });
+    assert.equal(p11Historia.status, 200);
+    assert.equal(p11Historia.json.data.afiliacion.programaId, 32);
+
+    const p25Unassigned = await apiRequest('/api/academic/student-code/validate?code=25220001', { token: adminToken });
+    assert.equal(p25Unassigned.status, 422);
+    assert.equal(p25Unassigned.json.error.code, 'PREFIJO_NO_ASIGNADO');
+
+    // CA-20: dos alumnos de Ingenieria de Sistemas (27) ingreso 2022 con ciclos distintos segun perfil_academico_periodo
+    const estAToken = await loginAs('27220452');
+    const estBToken = await loginAs('27220890');
+    const meA = await apiRequest('/api/auth/me', { token: estAToken });
+    const meB = await apiRequest('/api/auth/me', { token: estBToken });
+
+    assert.equal(meA.json.profile.anioIngreso, 2022);
+    assert.equal(meB.json.profile.anioIngreso, 2022);
+    assert.equal(meA.json.profile.serieActual, 400);
+    assert.equal(meA.json.profile.cicloActual, 7);
+    assert.equal(meB.json.profile.serieActual, 300);
+    assert.equal(meB.json.profile.cicloActual, 6);
+
+    // Actualizar progresion del periodo a Serie 400 / Ciclo 8 (escenario 6.4 del informe) y comprobar reflejo inmediato
+    await adapter.exec("UPDATE periodos_academicos SET codigo = '2026-2' WHERE id = 2");
+    await adapter
+      .prepare('UPDATE perfil_academico_periodo SET serie = 400, ciclo = 8 WHERE estudiante_id = 1 AND periodo_id = 2')
+      .run();
+    const meACiclo8 = await apiRequest('/api/auth/me', { token: estAToken });
+    assert.equal(meACiclo8.json.profile.periodoCodigo, '2026-2');
+    assert.equal(meACiclo8.json.profile.serieActual, 400);
+    assert.equal(meACiclo8.json.profile.cicloActual, 8);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Integracion (CA-21, CA-22, CA-23 / RF-05, RN-02, RN-18, RN-19): Kardex definitivo vs provisional, bloqueo sin consumir cupos y perfil incompleto con recuperacion previa', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const tokenA = await loginAs('27220452');
+    const tokenB = await loginAs('27220890');
+
+    // CA-21: 27220452 tiene IS-301 desaprobado (09 en 2023-II) + aprobado definitivo (14 en 2024-I) -> IS-402 habilitado
+    // y tiene IS-403 con nota 13 PROVISIONAL (sin cierre en 2024-II) -> IS-405 sigue bloqueado
+    const eligRes = await apiRequest('/api/academic/eligible-courses', { token: tokenA });
+    assert.equal(eligRes.status, 200);
+    const eligibleSecIds = (eligRes.json.data.sections as Array<{ id: number }>).map((s) => s.id);
+    assert.ok(eligibleSecIds.includes(4), 'IS-402 (sec 4) debe habilitarse tras aprobacion definitiva posterior de IS-301');
+    assert.ok(!eligibleSecIds.includes(8), 'IS-405 (sec 8) no debe habilitarse con IS-403 en estado PROVISIONAL');
+    await adapter.exec(`UPDATE periodos_academicos SET codigo = '2026-2' WHERE id = 2;
+      UPDATE bloques_oferta SET paridad_semestre = 'PAR' WHERE periodo_id = 2;`);
+    const evenOffer = await apiRequest('/api/academic/eligible-courses', { token: tokenA });
+    assert.ok(evenOffer.json.data.ineligibleSections.some((section: { id: number }) => section.id === 8));
+    assert.ok(evenOffer.json.data.sections.every((section: { paridadSemestre: string }) => section.paridadSemestre === 'PAR'));
+
+    // CA-22: intentar confirmar IS-405 (sec 8) se rechaza con 422 PRERREQUISITO_PENDIENTE sin consumir cupos
+    const sec8Before = await adapter
+      .prepare('SELECT vacantes_ocupadas FROM secciones WHERE id = 8')
+      .first<{ vacantes_ocupadas: number }>();
+    const blockedConfirm = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: tokenA,
+      body: { seccionIds: [8], idempotencyKey: 'key-ca22-blocked-001' },
+    });
+    assert.equal(blockedConfirm.status, 422);
+    assert.equal(blockedConfirm.json.code, 'PRERREQUISITO_PENDIENTE');
+    const sec8After = await adapter
+      .prepare('SELECT vacantes_ocupadas FROM secciones WHERE id = 8')
+      .first<{ vacantes_ocupadas: number }>();
+    assert.equal(sec8After?.vacantes_ocupadas, sec8Before?.vacantes_ocupadas, 'Rechazo no debe consumir cupos');
+
+    await adapter.exec(`UPDATE periodos_academicos SET codigo = '2025-I' WHERE id = 2;
+      UPDATE bloques_oferta SET paridad_semestre = 'IMPAR' WHERE periodo_id = 2;`);
+
+    // CA-23 paso 1: confirmar matricula valida para 27220452 antes de marcar su perfil como incompleto
+    const okConfirm = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: tokenA,
+      body: { seccionIds: [2, 4], idempotencyKey: 'key-ca23-recovery-001' },
+    });
+    assert.equal(okConfirm.status, 201);
+    const originalVerification = okConfirm.json.receipt.codigoVerificacion;
+
+    // CA-23 paso 2: dejar incompleto el perfil de 27220452 (sin progresion del periodo) y de 27220890 (sin afiliación confirmada)
+    await adapter
+      .prepare('DELETE FROM perfil_academico_periodo WHERE estudiante_id = 1 AND periodo_id = 2')
+      .run();
+    await adapter
+      .prepare('UPDATE estudiantes SET afiliacion_confirmada = 0 WHERE id = 3')
+      .run();
+
+    // Verificar aviso en ficha y bloqueo de oferta / nuevas operaciones para 27220890
+    const meIncB = await apiRequest('/api/auth/me', { token: tokenB });
+    assert.equal(meIncB.status, 200);
+    assert.equal(meIncB.json.profile.perfilCompleto, false);
+    assert.ok(meIncB.json.profile.perfilIncidencias.length > 0);
+
+    const offIncB = await apiRequest('/api/offerings', { token: tokenB });
+    assert.equal(offIncB.status, 200);
+    assert.equal(offIncB.json.data.profileIncomplete, true);
+    assert.equal(offIncB.json.data.sections.length, 0);
+
+    const valIncB = await apiRequest('/api/enrollments/validate', {
+      method: 'POST',
+      token: tokenB,
+      body: { seccionIds: [1] },
+    });
+    assert.equal(valIncB.status, 422);
+    assert.equal(valIncB.json.code, 'PERFIL_INCOMPLETO');
+
+    const confIncB = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: tokenB,
+      body: { seccionIds: [1], idempotencyKey: 'key-ca23-blocked-b' },
+    });
+    assert.equal(confIncB.status, 422);
+    assert.equal(confIncB.json.code, 'PERFIL_INCOMPLETO');
+
+    // CA-23 paso 3: para 27220452 (con perfil ahora incompleto), la confirmacion previa SIGUE recuperable
+    // tanto por consulta de estado como por reintento idempotente con la misma clave
+    const statusRecovery = await apiRequest('/api/enrollments/status', { token: tokenA });
+    assert.equal(statusRecovery.status, 200);
+    assert.equal(statusRecovery.json.status.estado, 'CONFIRMADA');
+    assert.equal(statusRecovery.json.status.codigoVerificacion, originalVerification);
+
+    const receiptRecovery = await apiRequest('/api/enrollments/my-receipt', { token: tokenA });
+    assert.equal(receiptRecovery.status, 200);
+    assert.equal(receiptRecovery.json.receipt.codigoVerificacion, originalVerification);
+
+    const idemRecovery = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: tokenA,
+      body: { seccionIds: [2, 4], idempotencyKey: 'key-ca23-recovery-001' },
+    });
+    assert.equal(idemRecovery.status, 200);
+    assert.equal(idemRecovery.json.idempotentReplay, true);
+    assert.equal(idemRecovery.json.receipt.codigoVerificacion, originalVerification);
+    await adapter.exec(`UPDATE periodos_academicos SET estado = 'CERRADO' WHERE id = 2;
+      INSERT INTO periodos_academicos (codigo, nombre, fecha_inicio, fecha_fin, estado)
+       VALUES ('2026-2', 'Periodo siguiente', '2026-08-01', '2026-12-30', 'CONFIGURACION');`);
+    const previousPeriodReplay = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST',
+      token: tokenA,
+      body: { seccionIds: [4, 2], idempotencyKey: 'key-ca23-recovery-001' },
+    });
+    assert.equal(previousPeriodReplay.status, 200);
+    assert.deepEqual(previousPeriodReplay.json.receipt, okConfirm.json.receipt);
   } finally {
     cleanup();
   }

@@ -53,6 +53,7 @@ export interface ScheduleBlockInput {
 
 export interface CreateSectionInput {
   cursoId: number;
+  periodoId?: number;
   escuelaId?: number;
   codigoSeccion: string;
   docente: string;
@@ -225,6 +226,7 @@ export function validateCreateCourseInput(body: unknown): ParseResult<CreateCour
 export function validateCreateSectionInput(body: unknown): ParseResult<CreateSectionInput> {
   if (!isRecord(body)) return { ok: false, error: 'Cuerpo JSON inválido.' };
   const cursoId = Number(body.cursoId);
+  const periodoId = body.periodoId === undefined ? undefined : Number(body.periodoId);
   const rawEscuelaId = body.escuelaId !== undefined ? Number(body.escuelaId) : undefined;
   const escuelaId = rawEscuelaId && Number.isInteger(rawEscuelaId) && rawEscuelaId > 0 ? rawEscuelaId : undefined;
   const codigoSeccion = typeof body.codigoSeccion === 'string' ? body.codigoSeccion.trim().toUpperCase() : '';
@@ -235,6 +237,9 @@ export function validateCreateSectionInput(body: unknown): ParseResult<CreateSec
 
   if (!Number.isInteger(cursoId) || cursoId <= 0) {
     return { ok: false, error: 'cursoId inválido.' };
+  }
+  if (periodoId !== undefined && (!Number.isSafeInteger(periodoId) || periodoId <= 0)) {
+    return { ok: false, error: 'El periodo debe ser válido.' };
   }
   if (codigoSeccion.length < 1 || docente.length < 3 || aula.length < 2) {
     return { ok: false, error: 'Sección, docente y aula son obligatorios.' };
@@ -270,7 +275,7 @@ export function validateCreateSectionInput(body: unknown): ParseResult<CreateSec
 
   return {
     ok: true,
-    data: { cursoId, escuelaId, codigoSeccion, docente, aula, capacidadMaxima, horarios },
+    data: { cursoId, periodoId, escuelaId, codigoSeccion, docente, aula, capacidadMaxima, horarios },
   };
 }
 

@@ -66,6 +66,32 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 }
 
 export const apiClient = {
+  listPeriods: () => requestJson<{
+    periods: Array<{ id: number; codigo: string; nombre: string; estado: string }>;
+  }>('/api/admin/periods'),
+
+  createPeriod: (payload: { codigo: string; nombre: string; fechaInicio: string; fechaFin: string }) =>
+    requestJson<{ data: { periodId: number } }>('/api/admin/periods', {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+
+  setPeriodStatus: (periodId: number, estado: 'ACTIVO' | 'CERRADO') =>
+    requestJson<{ ok: true }>(`/api/admin/periods/${periodId}/status`, {
+      method: 'PATCH', body: JSON.stringify({ estado }),
+    }),
+
+  saveEnrollmentWindow: (payload: {
+    periodoId: number; condicionAcademica: string; cohorte: string;
+    inicioIso: string; cierreIso: string; habilitadaOti: boolean;
+  }) => requestJson<{ ok: true }>('/api/admin/windows', {
+    method: 'PUT', body: JSON.stringify(payload),
+  }),
+
+  listOfferBlocks: (periodoId: number, escuelaId: number, planId: number) =>
+    requestJson<{ data: Array<{ serie: number; cohorte: string; estado: string }> }>(
+      `/api/admin/offer-blocks?periodoId=${periodoId}&escuelaId=${escuelaId}&planId=${planId}`,
+    ),
+
   getPortalPublic: () =>
     requestJson<{
       ok: true;
@@ -104,7 +130,9 @@ export const apiClient = {
     requestJson<{
       ok: true;
       data: {
-        periodo: { id: number; codigo: string; nombre: string; fase: string };
+        periodo: { id: number; codigo: string; nombre: string; fase: string } | null;
+        creditosMaximos: number;
+        turnReason: string | null;
         courses: OfferingCourse[];
         sections: OfferingSection[];
       };
@@ -144,8 +172,8 @@ export const apiClient = {
         periodoCodigo: string;
         zonaHoraria: string;
         grupo: string;
-        inicioLima: string;
-        cierreLima: string;
+        inicioLima: string | null;
+        cierreLima: string | null;
         estadoTurno: 'PREVIO' | 'ABIERTO' | 'CERRADO';
         puedeConfirmar: boolean;
       };
@@ -227,6 +255,7 @@ export const apiClient = {
 
   createSection: (payload: {
     cursoId: number;
+    periodoId?: number;
     escuelaId?: number;
     codigoSeccion: string;
     docente: string;
@@ -249,6 +278,57 @@ export const apiClient = {
     requestJson<{ ok: true }>(`/api/admin/sections/${seccionId}/capacity`, {
       method: 'PATCH',
       body: JSON.stringify({ capacidadMaxima }),
+    }),
+
+  expandSectionCapacity: (
+    seccionId: number,
+    payload: { incremento: number; motivo: string; expectedCapacidad?: number; idempotencyKey?: string },
+  ) =>
+    requestJson<{
+      ok: true;
+      data: {
+        seccionId: number;
+        capacidadAnterior: number;
+        capacidadMaxima: number;
+        vacantesOcupadas: number;
+        vacantesDisponibles: number;
+      };
+    }>(`/api/admin/sections/${seccionId}/expand`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  prepareOfferBlock: (payload: {
+    periodoId?: number;
+    publicacionExpresaIngresante?: boolean;
+    escuelaId: number;
+    planId: number;
+    series: number[];
+    cohorte?: 'REGULAR' | 'INGRESANTE';
+    capacidadInicialA?: number;
+    capacidadInicialB?: number;
+  }) =>
+    requestJson<{
+      ok: true;
+      data: { seriesPreparadas: number[]; cursosPreparados: number; seccionesAseguradas: number };
+    }>('/api/admin/offer-blocks/prepare', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  publishOfferBlocks: (payload: {
+    periodoId?: number;
+    escuelaId: number;
+    planId: number;
+    series: number[];
+    cohorte?: 'REGULAR' | 'INGRESANTE';
+  }) =>
+    requestJson<{
+      ok: true;
+      data: { escuelaCodigo: string; seriesPublicadas: number[]; totalSeccionesPublicadas: number };
+    }>('/api/admin/offer-blocks/publish', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   updatePaymentAdmin: (paymentId: number, estado: PaymentStatus) =>

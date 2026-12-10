@@ -26,47 +26,47 @@ const FACULTADES_EXTRA = [
   { id: 9, codigo: 'FIQM', nombre: 'Facultad de Ingeniería Química y Metalurgia' },
 ];
 
-// Escuelas 3..31 con duracion_anios y serie_maxima reales segun planes_estudio_unsch_por_series.md
-// (1=EPIS y 2=EPAE ya están en 0001_seed_unsch.sql con 5 anos / serie 500)
+// Escuelas 3..31 con codigo_numerico oficial (codigo_escuelas.md), duracion_anios y serie_maxima reales
+// (1=EPIS '27' y 2=EPAE '07' ya están en 0001_seed_unsch.sql; el prefijo '25' queda sin asignar en la referencia oficial)
 const ESCUELAS_EXTRA = [
   // FIMGC (1)
-  { id: 3, facId: 1, codigo: 'EPIM', nombre: 'Escuela Profesional de Ingeniería de Minas', prefijo: 'MI', anios: 5, maxSerie: 500 },
-  { id: 4, facId: 1, codigo: 'EPIC', nombre: 'Escuela Profesional de Ingeniería Civil', prefijo: 'IC', anios: 5, maxSerie: 500 },
-  { id: 5, facId: 1, codigo: 'EPCFM', nombre: 'Escuela Profesional de Ciencias Físico-Matemáticas', prefijo: 'FM', anios: 5, maxSerie: 500 },
-  { id: 6, facId: 1, codigo: 'EPARQ', nombre: 'Escuela Profesional de Arquitectura', prefijo: 'AR', anios: 5, maxSerie: 500 },
+  { id: 3, facId: 1, codigo: 'EPIM', codNum: '15', nombre: 'Escuela Profesional de Ingeniería de Minas', prefijo: 'MI', anios: 5, maxSerie: 500 },
+  { id: 4, facId: 1, codigo: 'EPIC', codNum: '16', nombre: 'Escuela Profesional de Ingeniería Civil', prefijo: 'IC', anios: 5, maxSerie: 500 },
+  { id: 5, facId: 1, codigo: 'EPCFM', codNum: '26', nombre: 'Escuela Profesional de Ciencias Físico-Matemáticas', prefijo: 'FM', anios: 5, maxSerie: 500 },
+  { id: 6, facId: 1, codigo: 'EPARQ', codNum: '30', nombre: 'Escuela Profesional de Arquitectura', prefijo: 'AR', anios: 5, maxSerie: 500 },
   // FCEAC (2)
-  { id: 7, facId: 2, codigo: 'EPCA', nombre: 'Escuela Profesional de Contabilidad y Auditoría', prefijo: 'CO', anios: 5, maxSerie: 500 },
-  { id: 8, facId: 2, codigo: 'EPEC', nombre: 'Escuela Profesional de Economía', prefijo: 'EC', anios: 5, maxSerie: 500 },
+  { id: 7, facId: 2, codigo: 'EPCA', codNum: '08', nombre: 'Escuela Profesional de Contabilidad y Auditoría', prefijo: 'CO', anios: 5, maxSerie: 500 },
+  { id: 8, facId: 2, codigo: 'EPEC', codNum: '09', nombre: 'Escuela Profesional de Economía', prefijo: 'EC', anios: 5, maxSerie: 500 },
   // FCA (3)
-  { id: 9, facId: 3, codigo: 'EPAG', nombre: 'Escuela Profesional de Agronomía', prefijo: 'AG', anios: 5, maxSerie: 500 },
-  { id: 10, facId: 3, codigo: 'EPIA', nombre: 'Escuela Profesional de Ingeniería Agrícola', prefijo: 'IA', anios: 5, maxSerie: 500 },
-  { id: 11, facId: 3, codigo: 'EPMV', nombre: 'Escuela Profesional de Medicina Veterinaria', prefijo: 'MV', anios: 6, maxSerie: 600 },
-  { id: 12, facId: 3, codigo: 'EPIAF', nombre: 'Escuela Profesional de Ingeniería Agroforestal', prefijo: 'AF', anios: 5, maxSerie: 500 },
+  { id: 9, facId: 3, codigo: 'EPAG', codNum: '01', nombre: 'Escuela Profesional de Agronomía', prefijo: 'AG', anios: 5, maxSerie: 500 },
+  { id: 10, facId: 3, codigo: 'EPIA', codNum: '21', nombre: 'Escuela Profesional de Ingeniería Agrícola', prefijo: 'IA', anios: 5, maxSerie: 500 },
+  { id: 11, facId: 3, codigo: 'EPMV', codNum: '24', nombre: 'Escuela Profesional de Medicina Veterinaria', prefijo: 'MV', anios: 6, maxSerie: 600 },
+  { id: 12, facId: 3, codigo: 'EPIAF', codNum: '28', nombre: 'Escuela Profesional de Ingeniería Agroforestal', prefijo: 'AF', anios: 5, maxSerie: 500 },
   // FCB (4)
-  { id: 13, facId: 4, codigo: 'EPBI', nombre: 'Escuela Profesional de Biología', prefijo: 'BI', anios: 5, maxSerie: 500 },
+  { id: 13, facId: 4, codigo: 'EPBI', codNum: '02', nombre: 'Escuela Profesional de Biología', prefijo: 'BI', anios: 5, maxSerie: 500 },
   // FCE (5)
-  { id: 14, facId: 5, codigo: 'EPEI', nombre: 'Escuela Profesional de Educación Inicial', prefijo: 'EI', anios: 5, maxSerie: 500 },
-  { id: 15, facId: 5, codigo: 'EPEP', nombre: 'Escuela Profesional de Educación Primaria', prefijo: 'EP', anios: 5, maxSerie: 500 },
-  { id: 16, facId: 5, codigo: 'EPES', nombre: 'Escuela Profesional de Educación Secundaria', prefijo: 'ES', anios: 5, maxSerie: 500 },
-  { id: 17, facId: 5, codigo: 'EPEF', nombre: 'Escuela Profesional de Educación Física', prefijo: 'EF', anios: 5, maxSerie: 500 },
+  { id: 14, facId: 5, codigo: 'EPEI', codNum: '03', nombre: 'Escuela Profesional de Educación Inicial', prefijo: 'EI', anios: 5, maxSerie: 500 },
+  { id: 15, facId: 5, codigo: 'EPEP', codNum: '04', nombre: 'Escuela Profesional de Educación Primaria', prefijo: 'EP', anios: 5, maxSerie: 500 },
+  { id: 16, facId: 5, codigo: 'EPES', codNum: '05', nombre: 'Escuela Profesional de Educación Secundaria', prefijo: 'ES', anios: 5, maxSerie: 500 },
+  { id: 17, facId: 5, codigo: 'EPEF', codNum: '06', nombre: 'Escuela Profesional de Educación Física', prefijo: 'EF', anios: 5, maxSerie: 500 },
   // FCS (6)
-  { id: 18, facId: 6, codigo: 'EPOB', nombre: 'Escuela Profesional de Obstetricia', prefijo: 'OB', anios: 6, maxSerie: 600 },
-  { id: 19, facId: 6, codigo: 'EPEN', nombre: 'Escuela Profesional de Enfermería', prefijo: 'EN', anios: 5, maxSerie: 500 },
-  { id: 20, facId: 6, codigo: 'EPFB', nombre: 'Escuela Profesional de Farmacia y Bioquímica', prefijo: 'FB', anios: 6, maxSerie: 600 },
-  { id: 21, facId: 6, codigo: 'EPMH', nombre: 'Escuela Profesional de Medicina Humana', prefijo: 'MH', anios: 7, maxSerie: 700 },
-  { id: 22, facId: 6, codigo: 'EPPS', nombre: 'Escuela Profesional de Psicología', prefijo: 'PS', anios: 5, maxSerie: 500 },
+  { id: 18, facId: 6, codigo: 'EPOB', codNum: '18', nombre: 'Escuela Profesional de Obstetricia', prefijo: 'OB', anios: 6, maxSerie: 600 },
+  { id: 19, facId: 6, codigo: 'EPEN', codNum: '14', nombre: 'Escuela Profesional de Enfermería', prefijo: 'EN', anios: 5, maxSerie: 500 },
+  { id: 20, facId: 6, codigo: 'EPFB', codNum: '20', nombre: 'Escuela Profesional de Farmacia y Bioquímica', prefijo: 'FB', anios: 6, maxSerie: 600 },
+  { id: 21, facId: 6, codigo: 'EPMH', codNum: '29', nombre: 'Escuela Profesional de Medicina Humana', prefijo: 'MH', anios: 7, maxSerie: 700 },
+  { id: 22, facId: 6, codigo: 'EPPS', codNum: '31', nombre: 'Escuela Profesional de Psicología', prefijo: 'PS', anios: 5, maxSerie: 500 },
   // FCSOC (7)
-  { id: 23, facId: 7, codigo: 'EPAS', nombre: 'Escuela Profesional de Antropología Social', prefijo: 'AS', anios: 5, maxSerie: 500 },
-  { id: 24, facId: 7, codigo: 'EPAH', nombre: 'Escuela Profesional de Arqueología e Historia', prefijo: 'AH', anios: 5, maxSerie: 500 },
-  { id: 25, facId: 7, codigo: 'EPTS', nombre: 'Escuela Profesional de Trabajo Social', prefijo: 'TS', anios: 5, maxSerie: 500 },
-  { id: 26, facId: 7, codigo: 'EPCC', nombre: 'Escuela Profesional de Ciencias de la Comunicación', prefijo: 'CC', anios: 5, maxSerie: 500 },
+  { id: 23, facId: 7, codigo: 'EPAS', codNum: '10', nombre: 'Escuela Profesional de Antropología Social', prefijo: 'AS', anios: 5, maxSerie: 500 },
+  { id: 24, facId: 7, codigo: 'EPAH', codNum: '11', nombre: 'Escuela Profesional de Arqueología e Historia', prefijo: 'AH', anios: 5, maxSerie: 500 },
+  { id: 25, facId: 7, codigo: 'EPTS', codNum: '12', nombre: 'Escuela Profesional de Trabajo Social', prefijo: 'TS', anios: 5, maxSerie: 500 },
+  { id: 26, facId: 7, codigo: 'EPCC', codNum: '23', nombre: 'Escuela Profesional de Ciencias de la Comunicación', prefijo: 'CC', anios: 5, maxSerie: 500 },
   // FDCP (8)
-  { id: 27, facId: 8, codigo: 'EPDE', nombre: 'Escuela Profesional de Derecho', prefijo: 'DE', anios: 6, maxSerie: 600 },
+  { id: 27, facId: 8, codigo: 'EPDE', codNum: '13', nombre: 'Escuela Profesional de Derecho', prefijo: 'DE', anios: 6, maxSerie: 600 },
   // FIQM (9)
-  { id: 28, facId: 9, codigo: 'EPIQ', nombre: 'Escuela Profesional de Ingeniería Química', prefijo: 'IQ', anios: 5, maxSerie: 500 },
-  { id: 29, facId: 9, codigo: 'EPIIA', nombre: 'Escuela Profesional de Ingeniería en Industrias Alimentarias', prefijo: 'II', anios: 5, maxSerie: 500 },
-  { id: 30, facId: 9, codigo: 'EPIAI', nombre: 'Escuela Profesional de Ingeniería Agroindustrial', prefijo: 'AI', anios: 5, maxSerie: 500 },
-  { id: 31, facId: 9, codigo: 'EPIAM', nombre: 'Escuela Profesional de Ingeniería Ambiental', prefijo: 'AM', anios: 5, maxSerie: 500 },
+  { id: 28, facId: 9, codigo: 'EPIQ', codNum: '17', nombre: 'Escuela Profesional de Ingeniería Química', prefijo: 'IQ', anios: 5, maxSerie: 500 },
+  { id: 29, facId: 9, codigo: 'EPIIA', codNum: '19', nombre: 'Escuela Profesional de Ingeniería en Industrias Alimentarias', prefijo: 'II', anios: 5, maxSerie: 500 },
+  { id: 30, facId: 9, codigo: 'EPIAI', codNum: '22', nombre: 'Escuela Profesional de Ingeniería Agroindustrial', prefijo: 'AI', anios: 5, maxSerie: 500 },
+  { id: 31, facId: 9, codigo: 'EPIAM', codNum: '32', nombre: 'Escuela Profesional de Ingeniería Ambiental', prefijo: 'AM', anios: 5, maxSerie: 500 },
 ];
 
 // Mapeo exacto de los 39 encabezados `### N.` del markdown oficial
@@ -705,7 +705,7 @@ function generate() {
   const parts = [];
   parts.push('-- Semilla 0002: Catálogo Oficial Íntegro UNSCH (9 Facultades, 31 Escuelas, 39 Planes, Series 100-700)');
   parts.push('-- Generado automáticamente desde planes_estudio_unsch_por_series.md mediante scripts/generate-curriculos-seed.mjs');
-  parts.push('-- Nota D1: Sin BEGIN TRANSACTION ni COMMIT explícitos.');
+  parts.push('-- D1 administra la transacción de la carga.');
   parts.push('');
 
   parts.push('-- 1. Facultades restantes (3..9)');
@@ -717,13 +717,13 @@ function generate() {
   );
   parts.push('');
 
-  parts.push('-- 2. Escuelas Profesionales restantes (3..31)');
+  parts.push('-- 2. Escuelas Profesionales restantes (3..31) con codigo_numerico oficial UNSCH (01..32, 25 sin asignar)');
   parts.push(
     formatInsertChunks(
-      'INSERT OR IGNORE INTO escuelas (id, facultad_id, codigo, nombre, prefijo_curso, duracion_anios, serie_maxima, activa) VALUES',
+      'INSERT OR IGNORE INTO escuelas (id, facultad_id, codigo, codigo_numerico, nombre, prefijo_curso, duracion_anios, serie_maxima, activa) VALUES',
       ESCUELAS_EXTRA.map(
         (e) =>
-          `  (${e.id}, ${e.facId}, ${sqlStr(e.codigo)}, ${sqlStr(e.nombre)}, ${sqlStr(e.prefijo)}, ${e.anios}, ${e.maxSerie}, 1)`,
+          `  (${e.id}, ${e.facId}, ${sqlStr(e.codigo)}, ${sqlStr(e.codNum)}, ${sqlStr(e.nombre)}, ${sqlStr(e.prefijo)}, ${e.anios}, ${e.maxSerie}, 1)`,
       ),
     ),
   );
@@ -739,6 +739,32 @@ function generate() {
       'INSERT OR IGNORE INTO programas (id, escuela_id, codigo, nombre, grado) VALUES',
       extraPrograms.map(
         (m) => `  (${m.progId}, ${m.escId}, ${sqlStr(m.progCod)}, ${sqlStr(m.progNom)}, ${sqlStr(m.grado)})`,
+      ),
+    ),
+  );
+  parts.push('');
+
+  const codNumBySchoolId = new Map([
+    [1, '27'],
+    [2, '07'],
+    ...ESCUELAS_EXTRA.map((e) => [e.id, e.codNum]),
+  ]);
+
+  const prefixRows = extraPrograms
+    .map((m) => ({
+      prefijo: codNumBySchoolId.get(m.escId),
+      escId: m.escId,
+      progId: m.progId,
+      descripcion: m.progNom,
+    }))
+    .filter((p) => Boolean(p.prefijo));
+
+  parts.push('-- 3b. Catalogo de Prefijos de Codigo Estudiantil UNSCH (incluye 11 compartido por Arqueologia e Historia; 25 sin asignar)');
+  parts.push(
+    formatInsertChunks(
+      'INSERT OR IGNORE INTO prefijos_escuela (prefijo, escuela_id, programa_id, descripcion, activo) VALUES',
+      prefixRows.map(
+        (p) => `  (${sqlStr(p.prefijo)}, ${p.escId}, ${p.progId}, ${sqlStr(p.descripcion)}, 1)`,
       ),
     ),
   );
@@ -821,6 +847,29 @@ function generate() {
           `  (${h.id}, ${h.seccionId}, ${sqlStr(h.dia)}, ${sqlStr(h.hi)}, ${sqlStr(h.hf)}, ${sqlStr(h.tipo)}, ${sqlStr(h.aula)})`,
       ),
     ),
+  );
+  parts.push('');
+
+  parts.push('-- 9. Estudiantes Demo adicionales para cobertura de ceros iniciales (01 Agronomia) y prefijo compartido (11 Arqueologia)');
+  parts.push(
+    `INSERT OR IGNORE INTO usuarios (id, username, email, password_hash, rol, nombre_completo, activo) VALUES\n` +
+      `  (6, '01220001', '01220001@unsch.edu.pe', 'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Rosa Sulca Ayala', 1),\n` +
+      `  (7, '11220001', '11220001@unsch.edu.pe', 'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Diego Bautista Quispe', 1);`,
+  );
+  parts.push(
+    `INSERT OR IGNORE INTO estudiantes (id, usuario_id, codigo_estudiante, dni, programa_id, plan_id, anio_ingreso, periodo_ingreso, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica) VALUES\n` +
+      `  (5, 6, '01220001', '75110001', 9,  9,  2022, '2022-I', 7, 400, 14.20, 'REGULAR'),\n` +
+      `  (6, 7, '11220001', '75110002', 24, 24, 2022, '2022-I', 7, 400, 14.60, 'REGULAR');`,
+  );
+  parts.push(
+    `INSERT OR IGNORE INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_id, serie, ciclo, condicion_academica) VALUES\n` +
+      `  (5, 2, 9,  400, 7, 'REGULAR'),\n` +
+      `  (6, 2, 24, 400, 7, 'REGULAR');`,
+  );
+  parts.push(
+    `INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES\n` +
+      `  (5, 2, 'BN-2025-004001', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),\n` +
+      `  (6, 2, 'BN-2025-004002', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY');`,
   );
   parts.push('');
 

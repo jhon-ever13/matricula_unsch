@@ -21,10 +21,10 @@
     "test:load": "node scripts/run-load-test.mjs",
     "cf:dev": "npm run dev:cf -w @unsch/api",
     "cf:d1:migrate:local": "npx wrangler d1 migrations apply matricula-unsch-db --local --config apps/api/wrangler.jsonc",
-    "cf:d1:migrate:remote": "npx wrangler d1 migrations apply matricula-unsch-db --remote --config apps/api/wrangler.jsonc",
+    "cf:d1:migrate:remote": "npx wrangler d1 migrations apply matricula-unsch-db --env production --remote --config apps/api/wrangler.jsonc",
     "cf:d1:seed:local": "npx wrangler d1 execute matricula-unsch-db --local --file=database/seed/0001_seed_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute matricula-unsch-db --local --file=database/seed/0002_seed_estructura_unsch.sql --config apps/api/wrangler.jsonc",
-    "cf:d1:seed:remote": "npx wrangler d1 execute matricula-unsch-db --remote --file=database/seed/0001_seed_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute matricula-unsch-db --remote --file=database/seed/0002_seed_estructura_unsch.sql --config apps/api/wrangler.jsonc",
-    "cf:deploy": "npm run check:boundaries && npm test && npm run deploy:cf -w @unsch/api"
+    "cf:d1:seed:remote": "npx wrangler d1 execute DB --env staging --remote --file=database/seed/0001_seed_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute DB --env staging --remote --file=database/seed/0002_seed_estructura_unsch.sql --config apps/api/wrangler.jsonc",
+    "cf:deploy": "npm test && npm run build && npm run deploy:cf -w @unsch/api"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.1",

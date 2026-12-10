@@ -3,12 +3,19 @@ import type { Env } from './db/d1-types.ts';
 
 const apiApp = createApiApp();
 
-const PUBLIC_CACHEABLE_PREFIXES = ['/api/public/', '/api/catalog/'];
+const PUBLIC_CACHEABLE_PATHS = new Set([
+  '/api/public/portal',
+  '/api/public/structure',
+  '/api/public/schedules',
+  '/api/public/school-codes',
+  '/api/catalog/estructura',
+  '/api/catalog/public-offerings',
+]);
 
 function isPublicCacheableGet(request: Request, pathname: string): boolean {
   if (request.method !== 'GET') return false;
-  if (request.headers.has('Authorization')) return false;
-  return PUBLIC_CACHEABLE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  if (request.headers.has('Authorization') || request.headers.has('Cookie')) return false;
+  return PUBLIC_CACHEABLE_PATHS.has(pathname);
 }
 
 function applySecurityHeaders(response: Response): Response {

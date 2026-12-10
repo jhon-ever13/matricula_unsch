@@ -1,6 +1,6 @@
 -- Semilla 0002: Catálogo Oficial Íntegro UNSCH (9 Facultades, 31 Escuelas, 39 Planes, Series 100-700)
 -- Generado automáticamente desde planes_estudio_unsch_por_series.md mediante scripts/generate-curriculos-seed.mjs
--- Nota D1: Sin BEGIN TRANSACTION ni COMMIT explícitos.
+-- D1 administra la transacción de la carga.
 
 -- 1. Facultades restantes (3..9)
 INSERT OR IGNORE INTO facultades (id, codigo, nombre, activa) VALUES
@@ -12,37 +12,37 @@ INSERT OR IGNORE INTO facultades (id, codigo, nombre, activa) VALUES
   (8, 'FDCP', 'Facultad de Derecho y Ciencias Políticas', 1),
   (9, 'FIQM', 'Facultad de Ingeniería Química y Metalurgia', 1);
 
--- 2. Escuelas Profesionales restantes (3..31)
-INSERT OR IGNORE INTO escuelas (id, facultad_id, codigo, nombre, prefijo_curso, duracion_anios, serie_maxima, activa) VALUES
-  (3, 1, 'EPIM', 'Escuela Profesional de Ingeniería de Minas', 'MI', 5, 500, 1),
-  (4, 1, 'EPIC', 'Escuela Profesional de Ingeniería Civil', 'IC', 5, 500, 1),
-  (5, 1, 'EPCFM', 'Escuela Profesional de Ciencias Físico-Matemáticas', 'FM', 5, 500, 1),
-  (6, 1, 'EPARQ', 'Escuela Profesional de Arquitectura', 'AR', 5, 500, 1),
-  (7, 2, 'EPCA', 'Escuela Profesional de Contabilidad y Auditoría', 'CO', 5, 500, 1),
-  (8, 2, 'EPEC', 'Escuela Profesional de Economía', 'EC', 5, 500, 1),
-  (9, 3, 'EPAG', 'Escuela Profesional de Agronomía', 'AG', 5, 500, 1),
-  (10, 3, 'EPIA', 'Escuela Profesional de Ingeniería Agrícola', 'IA', 5, 500, 1),
-  (11, 3, 'EPMV', 'Escuela Profesional de Medicina Veterinaria', 'MV', 6, 600, 1),
-  (12, 3, 'EPIAF', 'Escuela Profesional de Ingeniería Agroforestal', 'AF', 5, 500, 1),
-  (13, 4, 'EPBI', 'Escuela Profesional de Biología', 'BI', 5, 500, 1),
-  (14, 5, 'EPEI', 'Escuela Profesional de Educación Inicial', 'EI', 5, 500, 1),
-  (15, 5, 'EPEP', 'Escuela Profesional de Educación Primaria', 'EP', 5, 500, 1),
-  (16, 5, 'EPES', 'Escuela Profesional de Educación Secundaria', 'ES', 5, 500, 1),
-  (17, 5, 'EPEF', 'Escuela Profesional de Educación Física', 'EF', 5, 500, 1),
-  (18, 6, 'EPOB', 'Escuela Profesional de Obstetricia', 'OB', 6, 600, 1),
-  (19, 6, 'EPEN', 'Escuela Profesional de Enfermería', 'EN', 5, 500, 1),
-  (20, 6, 'EPFB', 'Escuela Profesional de Farmacia y Bioquímica', 'FB', 6, 600, 1),
-  (21, 6, 'EPMH', 'Escuela Profesional de Medicina Humana', 'MH', 7, 700, 1),
-  (22, 6, 'EPPS', 'Escuela Profesional de Psicología', 'PS', 5, 500, 1),
-  (23, 7, 'EPAS', 'Escuela Profesional de Antropología Social', 'AS', 5, 500, 1),
-  (24, 7, 'EPAH', 'Escuela Profesional de Arqueología e Historia', 'AH', 5, 500, 1),
-  (25, 7, 'EPTS', 'Escuela Profesional de Trabajo Social', 'TS', 5, 500, 1),
-  (26, 7, 'EPCC', 'Escuela Profesional de Ciencias de la Comunicación', 'CC', 5, 500, 1),
-  (27, 8, 'EPDE', 'Escuela Profesional de Derecho', 'DE', 6, 600, 1),
-  (28, 9, 'EPIQ', 'Escuela Profesional de Ingeniería Química', 'IQ', 5, 500, 1),
-  (29, 9, 'EPIIA', 'Escuela Profesional de Ingeniería en Industrias Alimentarias', 'II', 5, 500, 1),
-  (30, 9, 'EPIAI', 'Escuela Profesional de Ingeniería Agroindustrial', 'AI', 5, 500, 1),
-  (31, 9, 'EPIAM', 'Escuela Profesional de Ingeniería Ambiental', 'AM', 5, 500, 1);
+-- 2. Escuelas Profesionales restantes (3..31) con codigo_numerico oficial UNSCH (01..32, 25 sin asignar)
+INSERT OR IGNORE INTO escuelas (id, facultad_id, codigo, codigo_numerico, nombre, prefijo_curso, duracion_anios, serie_maxima, activa) VALUES
+  (3, 1, 'EPIM', '15', 'Escuela Profesional de Ingeniería de Minas', 'MI', 5, 500, 1),
+  (4, 1, 'EPIC', '16', 'Escuela Profesional de Ingeniería Civil', 'IC', 5, 500, 1),
+  (5, 1, 'EPCFM', '26', 'Escuela Profesional de Ciencias Físico-Matemáticas', 'FM', 5, 500, 1),
+  (6, 1, 'EPARQ', '30', 'Escuela Profesional de Arquitectura', 'AR', 5, 500, 1),
+  (7, 2, 'EPCA', '08', 'Escuela Profesional de Contabilidad y Auditoría', 'CO', 5, 500, 1),
+  (8, 2, 'EPEC', '09', 'Escuela Profesional de Economía', 'EC', 5, 500, 1),
+  (9, 3, 'EPAG', '01', 'Escuela Profesional de Agronomía', 'AG', 5, 500, 1),
+  (10, 3, 'EPIA', '21', 'Escuela Profesional de Ingeniería Agrícola', 'IA', 5, 500, 1),
+  (11, 3, 'EPMV', '24', 'Escuela Profesional de Medicina Veterinaria', 'MV', 6, 600, 1),
+  (12, 3, 'EPIAF', '28', 'Escuela Profesional de Ingeniería Agroforestal', 'AF', 5, 500, 1),
+  (13, 4, 'EPBI', '02', 'Escuela Profesional de Biología', 'BI', 5, 500, 1),
+  (14, 5, 'EPEI', '03', 'Escuela Profesional de Educación Inicial', 'EI', 5, 500, 1),
+  (15, 5, 'EPEP', '04', 'Escuela Profesional de Educación Primaria', 'EP', 5, 500, 1),
+  (16, 5, 'EPES', '05', 'Escuela Profesional de Educación Secundaria', 'ES', 5, 500, 1),
+  (17, 5, 'EPEF', '06', 'Escuela Profesional de Educación Física', 'EF', 5, 500, 1),
+  (18, 6, 'EPOB', '18', 'Escuela Profesional de Obstetricia', 'OB', 6, 600, 1),
+  (19, 6, 'EPEN', '14', 'Escuela Profesional de Enfermería', 'EN', 5, 500, 1),
+  (20, 6, 'EPFB', '20', 'Escuela Profesional de Farmacia y Bioquímica', 'FB', 6, 600, 1),
+  (21, 6, 'EPMH', '29', 'Escuela Profesional de Medicina Humana', 'MH', 7, 700, 1),
+  (22, 6, 'EPPS', '31', 'Escuela Profesional de Psicología', 'PS', 5, 500, 1),
+  (23, 7, 'EPAS', '10', 'Escuela Profesional de Antropología Social', 'AS', 5, 500, 1),
+  (24, 7, 'EPAH', '11', 'Escuela Profesional de Arqueología e Historia', 'AH', 5, 500, 1),
+  (25, 7, 'EPTS', '12', 'Escuela Profesional de Trabajo Social', 'TS', 5, 500, 1),
+  (26, 7, 'EPCC', '23', 'Escuela Profesional de Ciencias de la Comunicación', 'CC', 5, 500, 1),
+  (27, 8, 'EPDE', '13', 'Escuela Profesional de Derecho', 'DE', 6, 600, 1),
+  (28, 9, 'EPIQ', '17', 'Escuela Profesional de Ingeniería Química', 'IQ', 5, 500, 1),
+  (29, 9, 'EPIIA', '19', 'Escuela Profesional de Ingeniería en Industrias Alimentarias', 'II', 5, 500, 1),
+  (30, 9, 'EPIAI', '22', 'Escuela Profesional de Ingeniería Agroindustrial', 'AI', 5, 500, 1),
+  (31, 9, 'EPIAM', '32', 'Escuela Profesional de Ingeniería Ambiental', 'AM', 5, 500, 1);
 
 -- 3. Programas y Especialidades Oficiales (3..39)
 INSERT OR IGNORE INTO programas (id, escuela_id, codigo, nombre, grado) VALUES
@@ -83,6 +83,46 @@ INSERT OR IGNORE INTO programas (id, escuela_id, codigo, nombre, grado) VALUES
   (37, 16, 'P-EPES-MFI', 'Educación Secundaria (Matemática, Física e Informática)', 'Licenciado en Educación Secundaria'),
   (38, 16, 'P-EPES-ILE', 'Educación Secundaria (Inglés y Lengua Española)', 'Licenciado en Educación Secundaria'),
   (39, 16, 'P-EPES-CSF', 'Educación Secundaria (Ciencias Sociales y Filosofía)', 'Licenciado en Educación Secundaria');
+
+-- 3b. Catalogo de Prefijos de Codigo Estudiantil UNSCH (incluye 11 compartido por Arqueologia e Historia; 25 sin asignar)
+INSERT OR IGNORE INTO prefijos_escuela (prefijo, escuela_id, programa_id, descripcion, activo) VALUES
+  ('15', 3, 3, 'Ingeniería de Minas', 1),
+  ('16', 4, 4, 'Ingeniería Civil', 1),
+  ('26', 5, 5, 'Ciencias Físico-Matemáticas (Física)', 1),
+  ('30', 6, 6, 'Arquitectura', 1),
+  ('08', 7, 7, 'Contabilidad y Auditoría', 1),
+  ('09', 8, 8, 'Economía', 1),
+  ('01', 9, 9, 'Agronomía', 1),
+  ('21', 10, 10, 'Ingeniería Agrícola', 1),
+  ('24', 11, 11, 'Medicina Veterinaria', 1),
+  ('28', 12, 12, 'Ingeniería Agroforestal', 1),
+  ('02', 13, 13, 'Biología (Microbiología)', 1),
+  ('03', 14, 14, 'Educación Inicial', 1),
+  ('04', 15, 15, 'Educación Primaria', 1),
+  ('05', 16, 16, 'Educación Secundaria (Lengua Española y Literatura)', 1),
+  ('06', 17, 17, 'Educación Física', 1),
+  ('18', 18, 18, 'Obstetricia', 1),
+  ('14', 19, 19, 'Enfermería', 1),
+  ('20', 20, 20, 'Farmacia y Bioquímica', 1),
+  ('29', 21, 21, 'Medicina Humana', 1),
+  ('31', 22, 22, 'Psicología', 1),
+  ('10', 23, 23, 'Antropología Social', 1),
+  ('11', 24, 24, 'Arqueología e Historia (Arqueología)', 1),
+  ('12', 25, 25, 'Trabajo Social', 1),
+  ('23', 26, 26, 'Ciencias de la Comunicación', 1),
+  ('13', 27, 27, 'Derecho', 1),
+  ('17', 28, 28, 'Ingeniería Química', 1),
+  ('19', 29, 29, 'Ingeniería en Industrias Alimentarias', 1),
+  ('22', 30, 30, 'Ingeniería Agroindustrial', 1),
+  ('32', 31, 31, 'Ingeniería Ambiental', 1),
+  ('11', 24, 32, 'Arqueología e Historia (Historia)', 1),
+  ('26', 5, 33, 'Ciencias Físico-Matemáticas (Matemática)', 1),
+  ('26', 5, 34, 'Ciencias Físico-Matemáticas (Estadística)', 1),
+  ('02', 13, 35, 'Biología (Biotecnología)', 1),
+  ('02', 13, 36, 'Biología (Ecología y Recursos Naturales)', 1),
+  ('05', 16, 37, 'Educación Secundaria (Matemática, Física e Informática)', 1),
+  ('05', 16, 38, 'Educación Secundaria (Inglés y Lengua Española)', 1),
+  ('05', 16, 39, 'Educación Secundaria (Ciencias Sociales y Filosofía)', 1);
 
 -- 4. Planes de Estudio Oficiales (3..39)
 INSERT OR IGNORE INTO planes_estudio (id, programa_id, codigo, anio, creditos_regulares, creditos_excelencia, creditos_minimos, activo) VALUES
@@ -5081,3 +5121,17 @@ INSERT OR IGNORE INTO horarios (id, seccion_id, dia_semana, hora_inicio, hora_fi
   (555, 382, 'MARTES', '15:00', '17:00', 'TEORIA', 'Pab. EPES 403'),
   (556, 382, 'JUEVES', '15:00', '17:00', 'PRACTICA', 'Pab. EPES 403'),
   (557, 383, 'SABADO', '08:00', '12:00', 'TALLER', 'Pab. EPES 504');
+
+-- 9. Estudiantes Demo adicionales para cobertura de ceros iniciales (01 Agronomia) y prefijo compartido (11 Arqueologia)
+INSERT OR IGNORE INTO usuarios (id, username, email, password_hash, rol, nombre_completo, activo) VALUES
+  (6, '01220001', '01220001@unsch.edu.pe', 'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Rosa Sulca Ayala', 1),
+  (7, '11220001', '11220001@unsch.edu.pe', 'pbkdf2_sha256$100000$756e7363685f323032355f73616c745f3031$69ebfd11ef39c256ff563a8fbc20e2e6b6cf8e55abf2e6be919ce3b008c8162b', 'ESTUDIANTE', 'Diego Bautista Quispe', 1);
+INSERT OR IGNORE INTO estudiantes (id, usuario_id, codigo_estudiante, dni, programa_id, plan_id, anio_ingreso, periodo_ingreso, ciclo_actual, serie_actual, promedio_ponderado, condicion_academica) VALUES
+  (5, 6, '01220001', '75110001', 9,  9,  2022, '2022-I', 7, 400, 14.20, 'REGULAR'),
+  (6, 7, '11220001', '75110002', 24, 24, 2022, '2022-I', 7, 400, 14.60, 'REGULAR');
+INSERT OR IGNORE INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_id, serie, ciclo, condicion_academica) VALUES
+  (5, 2, 9,  400, 7, 'REGULAR'),
+  (6, 2, 24, 400, 7, 'REGULAR');
+INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES
+  (5, 2, 'BN-2025-004001', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (6, 2, 'BN-2025-004002', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY');

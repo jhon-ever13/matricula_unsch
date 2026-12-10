@@ -50,8 +50,13 @@ function mapPaymentRow(row: PaymentRow): PaymentRecord {
 export async function getPaymentForStudent(
   db: D1Database,
   estudianteId: number,
+  periodoId?: number,
 ): Promise<PaymentRecord> {
-  const period = (await getCurrentOrLatestPeriod(db)) ?? (await getActivePeriod(db));
+  const period = periodoId === undefined
+    ? await getCurrentOrLatestPeriod(db)
+    : await db.prepare('SELECT id, codigo FROM periodos_academicos WHERE id = ?')
+        .bind(periodoId).first<{ id: number; codigo: string }>();
+  if (!period) throw new Error('No existe un periodo académico para consultar el pago.');
   const existing = await db
     .prepare(
       `SELECT p.id, p.estudiante_id, p.periodo_id, pa.codigo AS periodo_codigo,
@@ -70,9 +75,10 @@ export async function getPaymentForStudent(
   await db
     .prepare(
       `INSERT INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela)
-       VALUES (?, ?, ?, 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'PENDIENTE', 'SIMULADOR_BN_IZIPAY')`,
+       VALUES (?, ?, ?, ?, 120.00, 'PENDIENTE', 'SIMULADOR_BN_IZIPAY')
+       ON CONFLICT(estudiante_id, periodo_id) DO NOTHING`,
     )
-    .bind(estudianteId, period.id, codigoOp)
+    .bind(estudianteId, period.id, codigoOp, `Derecho de Matrícula Regular Pregrado ${period.codigo}`)
     .run();
 
   const created = await db
@@ -93,6 +99,26 @@ export async function getPaymentForStudent(
   return mapPaymentRow(created);
 }
 
+export async function getEnrollmentPaymentStatus(
+  db: D1Database,
+  estudianteId: number,
+  periodoId: number,
+  mode?: string,
+): Promise<PaymentStatus> {
+  if (mode?.toUpperCase() === 'SIMULATOR') {
+    return (await getPaymentForStudent(db, estudianteId, periodoId)).estado;
+  }
+
+  const verifiedOrder = await db.prepare(
+    `SELECT CASE WHEN firma_verificada = 1 THEN estado ELSE 'PENDIENTE' END AS estado
+     FROM ordenes_pago
+     WHERE estudiante_id = ? AND periodo_id = ? AND ambiente = 'IZIPAY_SANDBOX'
+     ORDER BY CASE WHEN estado = 'APROBADO' AND firma_verificada = 1 THEN 0 ELSE 1 END, id DESC
+     LIMIT 1`,
+  ).bind(estudianteId, periodoId).first<{ estado: PaymentStatus }>();
+  return verifiedOrder?.estado ?? 'PENDIENTE';
+}
+
 export class SimulatorPaymentAdapter implements PaymentGatewayPort {
   readonly adapterName = 'SIMULADOR_BN_IZIPAY';
 
@@ -107,7 +133,7 @@ export class SimulatorPaymentAdapter implements PaymentGatewayPort {
       clientIp: string;
     },
   ): Promise<PaymentRecord> {
-    await getPaymentForStudent(db, params.estudianteId);
+    await getPaymentForStudent(db, params.estudianteId, params.periodoId);
     const pasarela = params.pasarela ?? this.adapterName;
 
     await db
@@ -129,40 +155,8 @@ export class SimulatorPaymentAdapter implements PaymentGatewayPort {
       ipOrigen: params.clientIp,
     });
 
-    return getPaymentForStudent(db, params.estudianteId);
+    return getPaymentForStudent(db, params.estudianteId, params.periodoId);
   }
-}
-
-/**
- * Adaptador preparado para integracion futura con Izipay Sandbox.
- * Requiere credenciales oficiales de comercio y verificacion de firma HMAC-SHA256.
- */
-export class IzipaySandboxAdapter implements PaymentGatewayPort {
-  readonly adapterName = 'IZIPAY_SANDBOX';
-  private fallback = new SimulatorPaymentAdapter();
-
-  async setPaymentStatus(
-    db: D1Database,
-    params: {
-      estudianteId: number;
-      usuarioId: number;
-      periodoId: number;
-      estado: PaymentStatus;
-      pasarela?: string;
-      clientIp: string;
-    },
-  ): Promise<PaymentRecord> {
-    return this.fallback.setPaymentStatus(db, {
-      ...params,
-      pasarela: this.adapterName,
-    });
-  }
-}
-
-export function resolvePaymentAdapter(mode = 'SIMULATOR'): PaymentGatewayPort {
-  return mode.toUpperCase() === 'IZIPAY_SANDBOX'
-    ? new IzipaySandboxAdapter()
-    : new SimulatorPaymentAdapter();
 }
 
 export interface PaymentOrderRecord {
@@ -219,7 +213,6 @@ function mapOrderRow(row: PaymentOrderRow): PaymentOrderRecord {
 }
 
 export const DEFAULT_IZIPAY_SANDBOX_MERCHANT = '4001834';
-export const DEFAULT_IZIPAY_SANDBOX_HASH_KEY = 'unsch-izipay-sandbox-hash-key-dev';
 
 export function buildIzipaySignatureMessage(params: {
   orderNumber: string;
@@ -261,42 +254,51 @@ export async function createPaymentOrder(
   };
 }> {
   const period = await getActivePeriod(db);
-  const payment = await getPaymentForStudent(db, params.estudianteId);
+  const payment = await getPaymentForStudent(db, params.estudianteId, period.id);
   const ambiente: 'SIMULATOR' | 'IZIPAY_SANDBOX' =
     (params.mode ?? 'SIMULATOR').toUpperCase() === 'IZIPAY_SANDBOX'
       ? 'IZIPAY_SANDBOX'
       : 'SIMULATOR';
   const merchantCode = params.merchantCode || DEFAULT_IZIPAY_SANDBOX_MERCHANT;
-  const publicKey = params.publicKey || 'VErethUtraQuxas57wuMuquprADrAHAb';
+  const publicKey = params.publicKey ?? '';
   const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
   const orderNumber = `ORD-${period.codigo}-${params.estudianteId}-${suffix}`;
 
   await db
     .prepare(
       `INSERT INTO ordenes_pago (order_number, estudiante_id, periodo_id, monto, moneda, ambiente, estado, comercio_id)
-       VALUES (?, ?, ?, ?, 'PEN', ?, 'PENDIENTE', ?)`,
+       SELECT ?, ?, ?, ?, 'PEN', ?, 'PENDIENTE', ?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM ordenes_pago WHERE estudiante_id = ? AND periodo_id = ?
+           AND ambiente = ? AND estado IN ('PENDIENTE', 'APROBADO')
+       )`,
     )
-    .bind(orderNumber, params.estudianteId, period.id, payment.monto, ambiente, merchantCode)
+    .bind(orderNumber, params.estudianteId, period.id, payment.monto, ambiente, merchantCode,
+      params.estudianteId, period.id, ambiente)
     .run();
 
   const row = await db
-    .prepare('SELECT * FROM ordenes_pago WHERE order_number = ? LIMIT 1')
-    .bind(orderNumber)
+    .prepare(`SELECT * FROM ordenes_pago WHERE estudiante_id = ? AND periodo_id = ?
+      AND ambiente = ? AND (order_number = ? OR estado IN ('PENDIENTE', 'APROBADO'))
+      ORDER BY CASE WHEN estado = 'APROBADO' THEN 0 ELSE 1 END, id DESC LIMIT 1`)
+    .bind(params.estudianteId, period.id, ambiente, orderNumber)
     .first<PaymentOrderRow>();
 
   if (!row) {
     throw new Error('No se pudo crear la orden de pago.');
   }
 
-  await recordAudit(db, {
-    usuarioId: params.usuarioId,
-    accion: 'CREAR_ORDEN_PAGO',
-    entidad: 'ordenes_pago',
-    entidadId: orderNumber,
-    resultado: 'EXITO',
-    detalle: { orderNumber, monto: payment.monto, moneda: 'PEN', ambiente },
-    ipOrigen: params.clientIp,
-  });
+  if (row.order_number === orderNumber) {
+    await recordAudit(db, {
+      usuarioId: params.usuarioId,
+      accion: 'CREAR_ORDEN_PAGO',
+      entidad: 'ordenes_pago',
+      entidadId: orderNumber,
+      resultado: 'EXITO',
+      detalle: { orderNumber, monto: payment.monto, moneda: 'PEN', ambiente },
+      ipOrigen: params.clientIp,
+    });
+  }
 
   const order = mapOrderRow(row);
   return {
@@ -340,7 +342,9 @@ export async function processIzipayResult(
     currency: string;
     status: string;
     signature: string;
+    signedPayload?: string;
     hashKey?: string;
+    mode?: string;
     expectedMerchantCode?: string;
     clientIp: string;
   },
@@ -354,8 +358,9 @@ export async function processIzipayResult(
     }
   | { ok: false; status: number; code: string; message: string }
 > {
-  const secret = params.hashKey || DEFAULT_IZIPAY_SANDBOX_HASH_KEY;
-  const canonicalMessage = buildIzipaySignatureMessage({
+  const secret = params.hashKey;
+  if (!secret) return { ok: false, status: 503, code: 'PAGO_NO_CONFIGURADO', message: 'Falta configurar la verificación de pagos.' };
+  const canonicalMessage = params.signedPayload ?? buildIzipaySignatureMessage({
     orderNumber: params.orderNumber,
     transactionId: params.transactionId,
     merchantCode: params.merchantCode,
@@ -364,7 +369,15 @@ export async function processIzipayResult(
     status: params.status,
   });
 
-  const validSig = await verifyHmacSha256Hex(canonicalMessage, params.signature, secret);
+  let signature = params.signature;
+  if (params.signedPayload) {
+    try {
+      signature = Array.from(atob(signature), (char) => char.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+    } catch {
+      signature = '';
+    }
+  }
+  const validSig = await verifyHmacSha256Hex(canonicalMessage, signature, secret);
   if (!validSig) {
     await recordAudit(db, {
       usuarioId: null,
@@ -396,10 +409,14 @@ export async function processIzipayResult(
       message: 'La orden de pago indicada no existe.',
     };
   }
+  if (params.mode?.toUpperCase() !== 'SIMULATOR' && orderRow.ambiente !== 'IZIPAY_SANDBOX') {
+    return { ok: false, status: 422, code: 'AMBIENTE_ORDEN_INVALIDO', message: 'La orden pertenece a otro ambiente de pago.' };
+  }
 
   const expectedMerchant = params.expectedMerchantCode || orderRow.comercio_id || DEFAULT_IZIPAY_SANDBOX_MERCHANT;
   if (
     params.merchantCode !== expectedMerchant ||
+    (orderRow.comercio_id !== null && params.merchantCode !== orderRow.comercio_id) ||
     params.currency.toUpperCase() !== orderRow.moneda.toUpperCase() ||
     Math.abs(params.amount - orderRow.monto) > 0.009
   ) {
@@ -426,8 +443,8 @@ export async function processIzipayResult(
   }
 
   // Idempotencia: un resultado duplicado conserva el estado APROBADO ya consolidado (SDD §5 / CU-03 5.A)
-  if (orderRow.estado === 'APROBADO') {
-    const payment = await getPaymentForStudent(db, orderRow.estudiante_id);
+  if (orderRow.estado !== 'PENDIENTE') {
+    const payment = await getPaymentForStudent(db, orderRow.estudiante_id, orderRow.periodo_id);
     return {
       ok: true,
       duplicate: true,
@@ -442,7 +459,8 @@ export async function processIzipayResult(
   let indeterminate = false;
   if (['AUTHORIZED', 'PAID', 'APROBADO', '00'].includes(normalized)) {
     nextStatus = 'APROBADO';
-  } else if (['DECLINED', 'REFUSED', 'RECHAZADO', 'FAILED'].includes(normalized)) {
+  } else if (['DECLINED', 'REFUSED', 'RECHAZADO', 'FAILED'].includes(normalized) ||
+    (params.signedPayload && !['021', 'COMMUNICATION_ERROR'].includes(normalized))) {
     nextStatus = 'RECHAZADO';
   } else {
     // CU-03 4.F: 021, COMMUNICATION_ERROR o desenlace indeterminado mantiene PENDIENTE
@@ -450,46 +468,52 @@ export async function processIzipayResult(
     indeterminate = true;
   }
 
-  await db
-    .prepare(
-      `UPDATE ordenes_pago
-       SET estado = ?, transaccion_id = ?, firma_verificada = 1, raw_status = ?, updated_at = datetime('now')
-       WHERE id = ?`,
-    )
-    .bind(nextStatus, params.transactionId, normalized, orderRow.id)
-    .run();
-
-  if (nextStatus === 'APROBADO' || nextStatus === 'RECHAZADO') {
-    await getPaymentForStudent(db, orderRow.estudiante_id);
-    await db
-      .prepare(
-        `UPDATE pagos
-         SET estado = ?, pasarela = 'IZIPAY_SANDBOX', updated_at = datetime('now')
-         WHERE estudiante_id = ? AND periodo_id = ?`,
-      )
-      .bind(nextStatus, orderRow.estudiante_id, orderRow.periodo_id)
-      .run();
+  if (orderRow.transaccion_id && orderRow.transaccion_id !== params.transactionId) {
+    return { ok: false, status: 409, code: 'TRANSACCION_INCONSISTENTE', message: 'El resultado corresponde a otra transacción.' };
   }
 
-  await recordAudit(db, {
-    usuarioId: null,
-    accion: 'VERIFICAR_PAGO_IZIPAY',
-    entidad: 'ordenes_pago',
-    entidadId: params.orderNumber,
-    resultado: 'EXITO',
-    detalle: {
+  await getPaymentForStudent(db, orderRow.estudiante_id, orderRow.periodo_id);
+  const matchingPendingOrder = `SELECT 1 FROM ordenes_pago
+    WHERE id = ? AND estado = 'PENDIENTE'
+      AND (transaccion_id IS NULL OR transaccion_id = ?)`;
+  const result = await db.batch([
+    db.prepare(
+      `UPDATE pagos SET estado = ?, pasarela = ?, updated_at = datetime('now')
+       WHERE estudiante_id = ? AND periodo_id = ? AND ? <> 'PENDIENTE'
+         AND (estado <> 'APROBADO' OR ? = 'APROBADO') AND EXISTS (${matchingPendingOrder})`,
+    ).bind(nextStatus, orderRow.ambiente, orderRow.estudiante_id, orderRow.periodo_id,
+      nextStatus, nextStatus, orderRow.id, params.transactionId),
+    db.prepare(
+      `INSERT INTO auditoria (accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+       SELECT 'VERIFICAR_PAGO_IZIPAY', 'ordenes_pago', ?, 'EXITO', ?, ?
+       WHERE EXISTS (${matchingPendingOrder})`,
+    ).bind(params.orderNumber, JSON.stringify({
       orderNumber: params.orderNumber,
       transactionId: params.transactionId,
       rawStatus: normalized,
       estadoResultante: nextStatus,
       indeterminate,
-    },
-    ipOrigen: params.clientIp,
-  });
+    }), params.clientIp, orderRow.id, params.transactionId),
+    db.prepare(
+      `UPDATE ordenes_pago
+       SET estado = ?, transaccion_id = ?, firma_verificada = 1, raw_status = ?, updated_at = datetime('now')
+       WHERE EXISTS (${matchingPendingOrder}) AND id = ?`,
+    ).bind(nextStatus, params.transactionId, normalized, orderRow.id, params.transactionId, orderRow.id),
+  ]);
+  const updatedOrder = await getPaymentOrderByIdOrNumber(db, params.orderNumber);
+  if (!updatedOrder) throw new Error('La orden de pago dejó de estar disponible.');
+  if (updatedOrder.estado === 'PENDIENTE' && updatedOrder.transaccionId !== params.transactionId) {
+    return { ok: false, status: 409, code: 'TRANSACCION_INCONSISTENTE', message: 'El resultado corresponde a otra transacción.' };
+  }
 
-  const updatedOrder = (await getPaymentOrderByIdOrNumber(db, params.orderNumber))!;
-  const payment = await getPaymentForStudent(db, orderRow.estudiante_id);
-  return { ok: true, duplicate: false, indeterminate, order: updatedOrder, payment };
+  const payment = await getPaymentForStudent(db, orderRow.estudiante_id, orderRow.periodo_id);
+  return {
+    ok: true,
+    duplicate: result[2]?.meta.changes === 0,
+    indeterminate: updatedOrder.estado === 'PENDIENTE',
+    order: updatedOrder,
+    payment,
+  };
 }
 
 export async function reconcilePaymentOrderAdmin(

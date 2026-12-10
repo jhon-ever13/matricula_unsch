@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,16 @@ DROP TABLE IF EXISTS auditoria;
 DROP TABLE IF EXISTS detalle_matricula;
 DROP TABLE IF EXISTS matriculas;
 DROP TABLE IF EXISTS pagos;
+DROP TABLE IF EXISTS ordenes_pago;
+DROP TABLE IF EXISTS sesiones_revocadas;
+DROP TABLE IF EXISTS borradores_matricula;
+DROP TABLE IF EXISTS ventanas_matricula;
+DROP TABLE IF EXISTS politicas_academicas;
+DROP TABLE IF EXISTS bloques_oferta;
+DROP TABLE IF EXISTS ajustes_capacidad;
+DROP TABLE IF EXISTS perfil_academico_periodo;
+DROP TABLE IF EXISTS prefijos_escuela;
+DROP TABLE IF EXISTS migraciones_locales;
 DROP TABLE IF EXISTS horarios;
 DROP TABLE IF EXISTS secciones;
 DROP TABLE IF EXISTS kardex_aprobados;
@@ -27,6 +37,29 @@ DROP TABLE IF EXISTS escuelas;
 DROP TABLE IF EXISTS facultades;
 PRAGMA foreign_keys = ON;
 `;
+
+export function migrateSqliteDatabase(db, existing = false) {
+  db.exec('CREATE TABLE IF NOT EXISTS migraciones_locales (nombre TEXT PRIMARY KEY)');
+  const migrationsDir = resolve(rootDir, 'database/migrations');
+  const applied = db.prepare('SELECT 1 FROM migraciones_locales WHERE nombre = ?');
+  const markApplied = db.prepare('INSERT INTO migraciones_locales (nombre) VALUES (?)');
+  const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
+
+  for (const name of readdirSync(migrationsDir).filter((file) => file.endsWith('.sql')).sort()) {
+    if (applied.get(name)) continue;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!(existing && name === '0001_initial_schema.sql' && hasTable.get('estudiantes'))) {
+        db.exec(readFileSync(resolve(migrationsDir, name), 'utf8'));
+      }
+      markApplied.run(name);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+}
 
 export function resetSqliteDatabase(targetPath = process.env.DATABASE_PATH || resolve(rootDir, 'database/local.sqlite')) {
   const dbPath = resolve(rootDir, targetPath);
@@ -57,11 +90,10 @@ export function resetSqliteDatabase(targetPath = process.env.DATABASE_PATH || re
   }
   db.exec('PRAGMA foreign_keys = ON;');
 
-  const migrationSql = readFileSync(resolve(rootDir, 'database/migrations/0001_initial_schema.sql'), 'utf8');
   const seedBaseSql = readFileSync(resolve(rootDir, 'database/seed/0001_seed_unsch.sql'), 'utf8');
   const seedStructureSql = readFileSync(resolve(rootDir, 'database/seed/0002_seed_estructura_unsch.sql'), 'utf8');
 
-  db.exec(migrationSql);
+  migrateSqliteDatabase(db);
   db.exec(seedBaseSql);
   db.exec(seedStructureSql);
 

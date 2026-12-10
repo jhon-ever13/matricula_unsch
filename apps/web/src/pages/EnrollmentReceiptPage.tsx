@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { StudentProcessStepper, UnschShield } from '../components/InstitutionalLayout.tsx';
 import { WeeklyScheduleGrid } from '../components/WeeklyScheduleGrid.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
-import type { OfferingSection } from '../shared.ts';
 
 function QrSeal({ code }: { code: string }) {
   return (
@@ -41,8 +40,7 @@ export function EnrollmentReceiptPage() {
               Aún no cuentas con una constancia emitida
             </h1>
             <p className="font-body-md text-text-muted mt-2">
-              Selecciona tus asignaturas compatibles y confirma tu matrícula para generar tu ficha
-              oficial.
+              Confirma tu matrícula para generar tu constancia de demostración.
             </p>
             <Link
               to="/matricula"
@@ -56,24 +54,12 @@ export function EnrollmentReceiptPage() {
     );
   }
 
-  const gridSections: OfferingSection[] = receipt.items.map((item) => ({
+  const gridSections = receipt.items.map((item) => ({
     id: item.seccionId,
-    cursoId: item.seccionId,
     cursoCodigo: item.cursoCodigo,
     cursoNombre: item.cursoNombre,
-    creditos: item.creditos,
-    ciclo: 7,
-    tipoCurso: 'OBLIGATORIO',
     codigoSeccion: item.codigoSeccion,
-    docente: item.docente,
-    aula: item.aula,
-    capacidadMaxima: 30,
-    vacantesOcupadas: 1,
-    vacantesDisponibles: 29,
-    activa: true,
     horarios: item.horarios,
-    requisitos: [],
-    cumplePrerrequisitos: true,
   }));
 
   return (
@@ -83,10 +69,10 @@ export function EnrollmentReceiptPage() {
         <div className="no-print flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-headline-md font-bold text-text-main">
-              Constancia Oficial de Matrícula
+              Constancia de Matrícula
             </h1>
             <p className="font-body-sm text-text-muted">
-              Documento electrónico verificable — Semestre {receipt.periodoCodigo}
+              Demostración académica · Semestre {receipt.periodoCodigo}
             </p>
           </div>
           <button

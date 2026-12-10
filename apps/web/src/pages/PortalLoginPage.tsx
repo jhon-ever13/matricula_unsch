@@ -21,9 +21,9 @@ const QUICK_MODULES: QuickModule[] = [
 ];
 
 const DEMO_ACCOUNTS = [
-  { label: 'Regular', user: '202100452', badge: '22 cr.', icon: 'school' },
-  { label: 'Tercio Sup.', user: '202001108', badge: '26 cr.', icon: 'workspace_premium' },
-  { label: 'Pago Pend.', user: '202200890', badge: 'Simular', icon: 'payments' },
+  { label: 'Regular (27)', user: '27220452', badge: '22 cr.', icon: 'school' },
+  { label: 'Tercio Sup.', user: '27200108', badge: '26 cr.', icon: 'workspace_premium' },
+  { label: 'Pago Pend.', user: '27220890', badge: 'Simular', icon: 'payments' },
   { label: 'Admin OTI', user: 'admin.oti', badge: 'OTI', icon: 'admin_panel_settings' },
 ];
 
@@ -31,7 +31,7 @@ export function PortalLoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
 
-  const [identifier, setIdentifier] = useState('202100452');
+  const [identifier, setIdentifier] = useState('27220452');
   const [password, setPassword] = useState('Unsch2025!');
   const [showPass, setShowPass] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -165,7 +165,7 @@ export function PortalLoginPage() {
                         value={identifier}
                         onChange={(e) => setIdentifier(e.target.value)}
                         required
-                        placeholder="Ej. 202100452"
+                        placeholder="Ej. 27220452"
                         className="w-full h-10 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container"
                       />
                     </div>
