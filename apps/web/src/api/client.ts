@@ -1,5 +1,7 @@
 import type {
+  AdminEnrollmentWindow,
   AdminOverview,
+  EnrollmentWindowInput,
   EnrollmentReceipt,
   OfferingCourse,
   OfferingSection,
@@ -80,10 +82,10 @@ export const apiClient = {
       method: 'PATCH', body: JSON.stringify({ estado }),
     }),
 
-  saveEnrollmentWindow: (payload: {
-    periodoId: number; condicionAcademica: string; cohorte: string;
-    inicioIso: string; cierreIso: string; habilitadaOti: boolean;
-  }) => requestJson<{ ok: true }>('/api/admin/windows', {
+  listEnrollmentWindows: (periodoId: number, signal?: AbortSignal) =>
+    requestJson<{ windows: AdminEnrollmentWindow[] }>(`/api/admin/windows?periodoId=${periodoId}`, { signal }),
+
+  saveEnrollmentWindow: (payload: EnrollmentWindowInput) => requestJson<{ ok: true }>('/api/admin/windows', {
     method: 'PUT', body: JSON.stringify(payload),
   }),
 
@@ -132,6 +134,7 @@ export const apiClient = {
       data: {
         periodo: { id: number; codigo: string; nombre: string; fase: string } | null;
         creditosMaximos: number;
+        maxElectivosPorPeriodo: number | null;
         turnReason: string | null;
         courses: OfferingCourse[];
         sections: OfferingSection[];

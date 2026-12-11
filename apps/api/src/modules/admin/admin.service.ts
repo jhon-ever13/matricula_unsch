@@ -1,11 +1,13 @@
 import type { D1Database, D1PreparedStatement } from '../../db/d1-types.ts';
 import type {
+  AdminEnrollmentWindow,
   AdminOverview,
   AuditLogEntry,
   CourseSeries,
   CourseType,
   CreateCourseInput,
   CreateSectionInput,
+  EnrollmentWindowInput,
   PaymentStatus,
   SemesterParity,
 } from '../../shared.ts';
@@ -797,73 +799,98 @@ export async function updatePeriodStatusAdmin(
 /**
  * RF-16 / CU-10: Gestion de ventanas de matricula por grupo/cohorte en America/Lima
  */
-export async function listWindowsAdmin(db: D1Database, periodoId?: number | null) {
-  const period = periodoId ? { id: periodoId } : await getActivePeriod(db);
+async function getWindowPeriod(db: D1Database, periodoId?: number | null) {
+  if (periodoId != null) {
+    return db.prepare('SELECT id, estado FROM periodos_academicos WHERE id = ?')
+      .bind(periodoId).first<{ id: number; estado: string }>();
+  }
+  const current = await getCurrentOrLatestPeriod(db);
+  return current?.estado === 'ACTIVO' ? current : null;
+}
+
+export async function listWindowsAdmin(db: D1Database, periodoId?: number | null): Promise<AdminEnrollmentWindow[] | null> {
+  const period = await getWindowPeriod(db, periodoId);
+  if (!period) return null;
   const res = await db
     .prepare(
       `SELECT id, periodo_id, condicion_academica, cohorte, inicio_iso, cierre_iso, habilitada_oti, updated_at
        FROM ventanas_matricula
        WHERE periodo_id = ?
-       ORDER BY id ASC`,
+       ORDER BY cohorte DESC, condicion_academica, id`,
     )
     .bind(period.id)
     .all<{
       id: number;
       periodo_id: number;
-      condicion_academica: 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
-      cohorte: 'REGULAR' | 'INGRESANTE';
+      condicion_academica: EnrollmentWindowInput['condicionAcademica'];
+      cohorte: EnrollmentWindowInput['cohorte'];
       inicio_iso: string;
       cierre_iso: string;
       habilitada_oti: number;
       updated_at: string;
     }>();
 
-  return res.results.map((r) => ({
-    id: r.id,
-    periodoId: r.periodo_id,
-    condicionAcademica: r.condicion_academica,
-    cohorte: r.cohorte,
-    inicioIso: r.inicio_iso,
-    cierreIso: r.cierre_iso,
-    habilitadaOti: r.habilitada_oti === 1,
-    updatedAt: r.updated_at,
-  }));
+  const now = Date.now();
+  return res.results.map((r) => {
+    const start = Date.parse(r.inicio_iso);
+    const end = Date.parse(r.cierre_iso);
+    let estado: AdminEnrollmentWindow['estado'];
+    if (!r.habilitada_oti) estado = 'DESHABILITADO';
+    else if (period.estado === 'CERRADO' || !(start < end) || end <= now) estado = 'CERRADO';
+    else if (period.estado !== 'ACTIVO') estado = 'PENDIENTE_PERIODO';
+    else estado = now < start ? 'PROGRAMADO' : 'ABIERTO';
+    return {
+      id: r.id,
+      periodoId: r.periodo_id,
+      condicionAcademica: r.condicion_academica,
+      cohorte: r.cohorte,
+      inicioIso: r.inicio_iso,
+      cierreIso: r.cierre_iso,
+      habilitadaOti: r.habilitada_oti === 1,
+      updatedAt: r.updated_at,
+      estado,
+    };
+  });
+}
+
+function parseLimaWindowTime(value: string): number {
+  const limaDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?-05:00$/;
+  if (!limaDateTime.test(value)) return NaN;
+  const epoch = Date.parse(value);
+  if (!Number.isFinite(epoch)) return NaN;
+  const limaTime = new Date(epoch - 5 * 60 * 60 * 1000).toISOString().slice(0, 19);
+  return limaTime === value.slice(0, 19) ? epoch : NaN;
 }
 
 export async function upsertWindowAdmin(
   db: D1Database,
-  params: {
+  params: Omit<EnrollmentWindowInput, 'periodoId' | 'cohorte'> & {
     usuarioId: number;
     periodoId?: number;
-    condicionAcademica: 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
-    cohorte?: 'REGULAR' | 'INGRESANTE';
-    inicioIso: string;
-    cierreIso: string;
-    habilitadaOti: boolean;
+    cohorte?: EnrollmentWindowInput['cohorte'];
     clientIp: string;
   },
 ): Promise<
   | { ok: true; periodoId: number; condicionAcademica: string; cohorte: string; habilitadaOti: boolean }
   | { ok: false; status: number; code: string; message: string }
 > {
-  const startMs = Date.parse(params.inicioIso);
-  const endMs = Date.parse(params.cierreIso);
-  const limaDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?-05:00$/;
-  if (!limaDateTime.test(params.inicioIso) || !limaDateTime.test(params.cierreIso) ||
-    !Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) {
+  if (!(parseLimaWindowTime(params.inicioIso) < parseLimaWindowTime(params.cierreIso))) {
     return {
       ok: false,
       status: 400,
       code: 'VENTANA_FECHAS_INVALIDAS',
-      message: 'La fecha/hora de inicio debe ser estrictamente anterior al cierre (formato ISO con zona -05:00).',
+      message: 'Ingresa fechas válidas en hora de Lima. El inicio debe ser anterior al cierre.',
     };
   }
-  const period = params.periodoId ? { id: params.periodoId } : await getActivePeriod(db);
+  const period = await getWindowPeriod(db, params.periodoId);
+  if (!period) {
+    return { ok: false, status: 404, code: 'PERIODO_NO_ENCONTRADO', message: 'Periodo académico no encontrado.' };
+  }
   const cohorte = params.cohorte ?? 'REGULAR';
   const habilitada = params.habilitadaOti ? 1 : 0;
 
-  await db
-    .prepare(
+  await db.batch([
+    db.prepare(
       `INSERT INTO ventanas_matricula (periodo_id, condicion_academica, cohorte, inicio_iso, cierre_iso, habilitada_oti, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(periodo_id, condicion_academica, cohorte)
@@ -872,22 +899,17 @@ export async function upsertWindowAdmin(
                      habilitada_oti = excluded.habilitada_oti,
                      updated_at = datetime('now')`,
     )
-    .bind(period.id, params.condicionAcademica, cohorte, params.inicioIso, params.cierreIso, habilitada)
-    .run();
-
-  await recordAudit(db, {
-    usuarioId: params.usuarioId,
-    accion: 'CONFIGURAR_VENTANA_MATRICULA',
-    entidad: 'ventanas_matricula',
-    entidadId: `${period.id}:${params.condicionAcademica}:${cohorte}`,
-    resultado: 'EXITO',
-    detalle: {
-      inicioIso: params.inicioIso,
-      cierreIso: params.cierreIso,
-      habilitadaOti: params.habilitadaOti,
-    },
-    ipOrigen: params.clientIp,
-  });
+      .bind(period.id, params.condicionAcademica, cohorte, params.inicioIso, params.cierreIso, habilitada),
+    db.prepare(
+      `INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+       VALUES (?, 'CONFIGURAR_VENTANA_MATRICULA', 'ventanas_matricula', ?, 'EXITO', ?, ?)`,
+    ).bind(
+      params.usuarioId,
+      `${period.id}:${params.condicionAcademica}:${cohorte}`,
+      JSON.stringify({ inicioIso: params.inicioIso, cierreIso: params.cierreIso, habilitadaOti: params.habilitadaOti }),
+      params.clientIp,
+    ),
+  ]);
 
   return {
     ok: true,

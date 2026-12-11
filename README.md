@@ -21,9 +21,9 @@ Prototipo funcional del proceso de matrícula universitaria en línea para el cu
 
 | Usuario / Código | Rol / Condición | Estado de Pago | Uso en Demostración |
 |---|---|---|---|
-| `202100452` | Estudiante Regular (máx. 22 cr.) | `APROBADO` | Flujo estándar, bloqueo `IS-405` por prerrequisito, detección de cruce `IS-402 A` + `IS-404 A` |
-| `202001108` | Estudiante **Tercio Superior** (máx. 26 cr.) | `APROBADO` | Límite ampliado a 26 créditos y `IS-405` desbloqueado (`IS-403` en Kardex) |
-| `202200890` | Estudiante Regular | `PENDIENTE` | Bloqueo por pago pendiente y habilitación mediante simulador en `/pagos` |
+| `27220452` | Estudiante regular (máx. 22 cr.) | `APROBADO` | Cruce entre las secciones A de `IS-483` e `IS-481` |
+| `27200108` | Estudiante invicto acreditado (máx. 26 cr.) | `APROBADO` | Límite de créditos ampliado por la política del periodo |
+| `27220890` | Estudiante regular | `PENDIENTE` | Bloqueo por pago pendiente y habilitación mediante simulador en `/pagos` |
 | `admin.oti` | Administrador OTI | N/A | Gestión de cursos/secciones, aumento de vacantes, pagos y auditoría |
 
 ---

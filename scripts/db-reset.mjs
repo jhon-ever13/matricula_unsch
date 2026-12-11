@@ -8,6 +8,7 @@ const rootDir = resolve(__dirname, '..');
 
 const DROP_TABLES_SQL = `
 PRAGMA foreign_keys = OFF;
+DROP TABLE IF EXISTS cola_constancias;
 DROP TABLE IF EXISTS auditoria;
 DROP TABLE IF EXISTS detalle_matricula;
 DROP TABLE IF EXISTS matriculas;
@@ -92,10 +93,12 @@ export function resetSqliteDatabase(targetPath = process.env.DATABASE_PATH || re
 
   const seedBaseSql = readFileSync(resolve(rootDir, 'database/seed/0001_seed_unsch.sql'), 'utf8');
   const seedStructureSql = readFileSync(resolve(rootDir, 'database/seed/0002_seed_estructura_unsch.sql'), 'utf8');
+  const seedDemoEpisSql = readFileSync(resolve(rootDir, 'database/seed/0003_seed_demo_epis.sql'), 'utf8');
 
   migrateSqliteDatabase(db);
   db.exec(seedBaseSql);
   db.exec(seedStructureSql);
+  db.exec(seedDemoEpisSql);
 
   const counts = {
     facultades: db.prepare('SELECT COUNT(*) AS c FROM facultades').get().c,

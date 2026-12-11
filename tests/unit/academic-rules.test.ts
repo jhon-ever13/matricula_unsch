@@ -48,6 +48,7 @@ function makeSection(overrides: Partial<OfferingSection> = {}): OfferingSection 
       },
     ],
     requisitos: [],
+    requisitoCreditos: null,
     cumplePrerrequisitos: true,
     ...overrides,
   };

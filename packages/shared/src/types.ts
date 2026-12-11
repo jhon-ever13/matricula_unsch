@@ -2,6 +2,23 @@ export type Role = 'ESTUDIANTE' | 'ADMIN';
 
 export type AcademicCondition = 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO';
 
+export type EnrollmentCohort = 'REGULAR' | 'INGRESANTE';
+
+export interface EnrollmentWindowInput {
+  periodoId: number;
+  condicionAcademica: AcademicCondition;
+  cohorte: EnrollmentCohort;
+  inicioIso: string;
+  cierreIso: string;
+  habilitadaOti: boolean;
+}
+
+export interface AdminEnrollmentWindow extends EnrollmentWindowInput {
+  id: number;
+  estado: 'PROGRAMADO' | 'ABIERTO' | 'CERRADO' | 'DESHABILITADO' | 'PENDIENTE_PERIODO';
+  updatedAt: string;
+}
+
 export type PaymentStatus = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
 
 export type SessionType = 'TEORIA' | 'PRACTICA' | 'LABORATORIO' | 'TALLER';
@@ -38,6 +55,11 @@ export interface PrerequisiteInfo {
   cumplido?: boolean;
 }
 
+export interface ApprovedCreditsRequirement {
+  minimo: number;
+  aprobados: number | null;
+}
+
 export interface OfferingSection {
   id: number;
   cursoId: number;
@@ -60,6 +82,7 @@ export interface OfferingSection {
   activa: boolean;
   horarios: ScheduleBlock[];
   requisitos: PrerequisiteInfo[];
+  requisitoCreditos: ApprovedCreditsRequirement | null;
   cumplePrerrequisitos: boolean;
 }
 
@@ -76,6 +99,7 @@ export interface OfferingCourse {
   horasPractica: number;
   horasLaboratorio: number;
   requisitos: PrerequisiteInfo[];
+  requisitoCreditos: ApprovedCreditsRequirement | null;
   cumplePrerrequisitos: boolean;
   secciones: OfferingSection[];
 }
@@ -164,6 +188,8 @@ export interface StudentProfile {
   periodoIngreso: string | null;
   periodoCodigo: string | null;
   creditosObligatorios: number | null;
+  creditosAprobados: number;
+  maxElectivosPorPeriodo: number | null;
   invictoAcreditado: boolean;
   serieActual: CourseSeries | null;
   cicloActual: number | null;

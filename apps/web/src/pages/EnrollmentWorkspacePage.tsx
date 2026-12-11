@@ -5,7 +5,7 @@ import { StudentProcessStepper, UnschShield } from '../components/InstitutionalL
 import { WeeklyScheduleGrid } from '../components/WeeklyScheduleGrid.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import type { OfferingCourse, OfferingSection } from '../shared.ts';
-import { evaluateEnrollmentEligibility } from '../shared.ts';
+import { evaluateEnrollmentEligibility, hasPendingCreditRequirement } from '../shared.ts';
 
 export function EnrollmentWorkspacePage() {
   const { profile, payment, receipt, refreshSession } = useAuth();
@@ -20,7 +20,7 @@ export function EnrollmentWorkspacePage() {
   const [confirming, setConfirming] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [turnReason, setTurnReason] = useState<string | null>(null);
-  const [currentMaxCredits, setCurrentMaxCredits] = useState<number | null>(null);
+  const [offerLimits, setOfferLimits] = useState<{ creditosMaximos: number; maxElectivosPorPeriodo: number | null } | null>(null);
   const [draftVersion, setDraftVersion] = useState<number | null>(null);
   const [draftMessage, setDraftMessage] = useState<string | null>(null);
   const [alternatives, setAlternatives] = useState<OfferingSection[] | null>(null);
@@ -35,7 +35,10 @@ export function EnrollmentWorkspacePage() {
       const res = await apiClient.getOfferings();
       setCourses(res.data.courses);
       setTurnReason(res.data.turnReason);
-      setCurrentMaxCredits(res.data.creditosMaximos);
+      setOfferLimits({
+        creditosMaximos: res.data.creditosMaximos,
+        maxElectivosPorPeriodo: res.data.maxElectivosPorPeriodo,
+      });
     } catch (err) {
       setServerError(err instanceof Error ? err.message : 'No se pudo cargar la oferta.');
     } finally {
@@ -64,7 +67,8 @@ export function EnrollmentWorkspacePage() {
     [selectedIds, allSections],
   );
 
-  const maxCredits = currentMaxCredits ?? profile?.creditosMaximos ?? 22;
+  const maxCredits = offerLimits?.creditosMaximos ?? profile?.creditosMaximos ?? 22;
+  const maxElectives = offerLimits ? offerLimits.maxElectivosPorPeriodo : profile?.maxElectivosPorPeriodo;
   const validation = useMemo(() => {
     const approvedSet = new Set(profile?.aprobadosCursoIds ?? []);
     return evaluateEnrollmentEligibility({
@@ -72,6 +76,7 @@ export function EnrollmentWorkspacePage() {
       approvedCourseIds: approvedSet,
       condicionAcademica: profile?.condicionAcademica ?? 'REGULAR',
       paymentStatus: payment?.estado ?? 'PENDIENTE',
+      maxElectives,
       planLimits: {
         regular: maxCredits,
         excelencia: maxCredits,
@@ -79,7 +84,7 @@ export function EnrollmentWorkspacePage() {
         minimos: 1,
       },
     });
-  }, [selectedSections, profile, payment, maxCredits]);
+  }, [selectedSections, profile, payment, maxCredits, maxElectives]);
 
   const conflictingIds = useMemo(() => {
     const set = new Set<number>();
@@ -365,12 +370,13 @@ export function EnrollmentWorkspacePage() {
           <div className="xl:col-span-6 flex flex-col gap-space-md">
             {loading ? (
               <div className="bg-surface-container-lowest rounded-xl p-space-lg border border-surface-border">
-                Cargando oferta académica 2025-I...
+                Cargando oferta académica...
               </div>
             ) : (
               filteredCourses.map((course) => {
                 const approved = profile?.aprobadosCursoIds.includes(course.cursoId);
                 const blockedByPrereq = !course.cumplePrerrequisitos;
+                const creditRequirement = course.requisitoCreditos;
                 return (
                   <div
                     key={course.cursoId}
@@ -407,7 +413,7 @@ export function EnrollmentWorkspacePage() {
                         <span className="material-symbols-outlined text-[14px]">
                           {blockedByPrereq ? 'lock' : 'check_circle'}
                         </span>
-                        {blockedByPrereq ? 'Prerrequisito pendiente' : 'Elegible'}
+                        {approved ? 'Ya aprobado' : blockedByPrereq ? 'Prerrequisito pendiente' : 'Elegible'}
                       </span>
                     </div>
 
@@ -427,16 +433,25 @@ export function EnrollmentWorkspacePage() {
                       </div>
                     )}
 
+                    {creditRequirement && (
+                      <p className={`text-xs font-semibold mb-3 ${
+                        hasPendingCreditRequirement(creditRequirement) ? 'text-state-danger' : 'text-text-muted'
+                      }`}>
+                        Requiere {creditRequirement.minimo} créditos aprobados.
+                        {creditRequirement.aprobados !== null && ` Tienes ${creditRequirement.aprobados}.`}
+                      </p>
+                    )}
+
                     {course.secciones.length === 0 ? (
                       <p className="text-xs text-text-muted italic">
-                        Curso ya aprobado o sin secciones programadas en 2025-I.
+                        Sin secciones programadas para el periodo.
                       </p>
                     ) : (
                       <div className="flex flex-col gap-2">
                         {course.secciones.map((sec) => {
                           const isSelected = selectedIds.includes(sec.id);
                           const noVacancies = sec.vacantesDisponibles <= 0;
-                          const disabled = approved || blockedByPrereq || noVacancies || Boolean(receipt);
+                          const disabled = Boolean(receipt) || (!isSelected && (approved || blockedByPrereq || noVacancies));
                           const pctOcc = Math.round(
                             (sec.vacantesOcupadas / sec.capacidadMaxima) * 100,
                           );

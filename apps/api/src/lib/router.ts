@@ -79,7 +79,7 @@ export class WebRouter {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key,X-Request-Id',
-          'Access-Control-Expose-Headers': 'X-Request-Id,X-Cache-Status,Server-Timing',
+          'Access-Control-Expose-Headers': 'X-Request-Id,X-Cache-Status,X-Cache-Layer,Server-Timing',
           'X-Request-Id': requestId,
         },
       });
@@ -114,7 +114,7 @@ export class WebRouter {
           const headers = new Headers(response.headers);
           const durationMs = Date.now() - startedAt;
           headers.set('Access-Control-Allow-Origin', '*');
-          headers.set('Access-Control-Expose-Headers', 'X-Request-Id,X-Cache-Status,Server-Timing');
+          headers.set('Access-Control-Expose-Headers', 'X-Request-Id,X-Cache-Status,X-Cache-Layer,Server-Timing');
           headers.set('X-Request-Id', requestId);
           headers.set('Server-Timing', `app;dur=${durationMs}`);
           return new Response(response.body, {

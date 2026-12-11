@@ -66,7 +66,7 @@ export function lastVacancyRaceScenario() {
   const confirmRes = http.post(
     `${BASE_URL}/api/enrollments/confirm`,
     JSON.stringify({
-      seccionIds: [12], // IS-408 K (capacidad_maxima = 5)
+      seccionIds: [12], // IS-480 K (capacidad_maxima = 5)
       idempotencyKey: `k6-race-${username}-2025-1`,
     }),
     {

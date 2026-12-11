@@ -7,7 +7,12 @@ import type {
   ScheduleBlock,
   ValidationResult,
 } from '../../shared.ts';
-import { compareAcademicPeriods, detectScheduleConflicts, evaluateEnrollmentEligibility } from '../../shared.ts';
+import {
+  compareAcademicPeriods,
+  detectScheduleConflicts,
+  electiveLimitExceeded,
+  evaluateEnrollmentEligibility,
+} from '../../shared.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import { getStudentProfileById } from '../auth/auth.service.ts';
 import type { SelectiveCacheService } from '../cache/cache.service.ts';
@@ -17,6 +22,7 @@ import {
   getOfferingsCatalog,
 } from '../catalog/offerings.service.ts';
 import { getEnrollmentPaymentStatus } from '../payments/payments.service.ts';
+import { prepareReceiptArchive } from '../receipts/receipt-archive.service.ts';
 
 export async function getEffectiveCreditPolicy(
   db: D1Database,
@@ -231,6 +237,7 @@ export async function getStudentOffer(
     periodoId: period.id,
     planId: profile.planId,
     approvedCourseGrades: grades,
+    approvedCredits: profile.creditosAprobados,
   });
   const electives = new Map<number, Set<number>>();
   for (const [series, block] of published.blocks) {
@@ -266,6 +273,7 @@ function validateOfferedSelection(
     approvedCourseIds: new Set(offer.profile.aprobadosCursoIds),
     condicionAcademica: offer.profile.condicionAcademica,
     paymentStatus,
+    maxElectives: offer.profile.maxElectivosPorPeriodo,
     planLimits: {
       regular: offer.creditosMaximos,
       excelencia: offer.creditosMaximos,
@@ -323,6 +331,7 @@ export async function confirmStudentEnrollment(
     requestId?: string;
     referenceNowIso?: string;
     paymentMode?: string;
+    archiveReceipt?: boolean;
   },
 ): Promise<
   | { ok: true; status: number; idempotentReplay: boolean; receipt: EnrollmentReceipt }
@@ -574,6 +583,8 @@ export async function confirmStudentEnrollment(
         params.clientIp,
       ),
   ];
+
+  if (params.archiveReceipt) statements.push(prepareReceiptArchive(db, codigoVerificacion));
 
   try {
     await db.batch(statements);
@@ -1000,8 +1011,9 @@ export async function getCompatibleAlternativeSections(
   );
 
   const alternatives = candidates.filter((cand) => {
-    const conflicts = detectScheduleConflicts([...otherSelected, cand]);
-    return conflicts.length === 0;
+    const selection = [...otherSelected, cand];
+    return !electiveLimitExceeded(selection, offer.profile.maxElectivosPorPeriodo) &&
+      detectScheduleConflicts(selection).length === 0;
   });
 
   return { cursoId: params.cursoId, alternatives };

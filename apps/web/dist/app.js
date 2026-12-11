@@ -29,6 +29,11 @@ const state = {
   admCourseSearch: '',
   admSecSelectedCursoId: null,
   admActiveTab: 'secciones',
+  admTurns: {
+    periodId: null, cohort: 'REGULAR', condition: 'REGULAR',
+    periods: [], windows: null, request: 0, loadError: '',
+    saving: false, draft: null, notice: null,
+  },
   showFacultiesGrid: false,
   flashError: null,
   flashSuccess: null,
@@ -61,6 +66,31 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function loadAdminWindows() {
+  const turns = state.admTurns;
+  const request = ++turns.request;
+  turns.periodId ??= state.adminOverview.periodo.id;
+  turns.windows = null;
+  turns.loadError = '';
+  try {
+    const [periods, result] = await Promise.all([
+      api('/api/admin/periods'),
+      api(`/api/admin/windows?periodoId=${turns.periodId}`),
+    ]);
+    if (request !== turns.request) return;
+    turns.periods = periods.periods;
+    turns.windows = result.windows;
+  } catch (error) {
+    if (request === turns.request) turns.loadError = error.message;
+  }
+}
+
+function toLimaIso(local) {
+  const [time = '', fraction] = local.split('.');
+  const withSeconds = time.length === 16 ? `${time}:00` : time;
+  return `${withSeconds}${fraction ? `.${fraction.padEnd(3, '0')}` : ''}-05:00`;
+}
+
 function parseMinutes(hhmm) {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
@@ -77,10 +107,25 @@ function evaluateLocalSelection(sections) {
   if (sections.length === 0) issues.push('Selecciona al menos una sección para confirmar.');
 
   const creditsByCourse = new Map();
+  const electives = new Set();
   for (const s of sections) {
     if (!creditsByCourse.has(s.cursoId)) creditsByCourse.set(s.cursoId, s.creditos);
+    if (s.tipoCurso === 'ELECTIVO') electives.add(s.cursoId);
+    if (approved.has(s.cursoId)) issues.push(`${s.cursoCodigo} ya figura como aprobado en tu Kardex.`);
     if (s.vacantesDisponibles <= 0) issues.push(`Sección ${s.cursoCodigo} ${s.codigoSeccion} sin vacantes.`);
-    if (!s.cumplePrerrequisitos) issues.push(`Prerrequisito pendiente para ${s.cursoCodigo}.`);
+    const requirement = s.requisitoCreditos;
+    if (requirement?.aprobados != null && requirement.aprobados < requirement.minimo) {
+      issues.push(`${s.cursoCodigo} requiere ${requirement.minimo} créditos aprobados. Tienes ${requirement.aprobados}.`);
+    }
+    if (s.requisitos.some((r) => r.cumplido === false)) {
+      issues.push(`Prerrequisito pendiente para ${s.cursoCodigo}.`);
+    }
+  }
+  const maxElectives = state.profile?.maxElectivosPorPeriodo;
+  if (maxElectives != null && electives.size > maxElectives) {
+    issues.push(maxElectives === 1
+      ? 'Tu plan permite elegir un electivo por periodo.'
+      : `Tu plan permite elegir hasta ${maxElectives} electivos por periodo.`);
   }
   const totalCredits = Array.from(creditsByCourse.values()).reduce((a, b) => a + b, 0);
   const maxCredits = state.profile?.creditosMaximos || 22;
@@ -155,7 +200,11 @@ async function loadRouteData() {
     const res = await api('/api/offerings');
     state.courses = res.data.courses;
     state.offerReason = res.data.turnReason;
-    if (state.profile) state.profile.creditosMaximos = res.data.creditosMaximos;
+    if (state.profile) {
+      state.profile.creditosMaximos = res.data.creditosMaximos;
+      state.profile.creditosAprobados = res.data.creditosAprobados;
+      state.profile.maxElectivosPorPeriodo = res.data.maxElectivosPorPeriodo;
+    }
     try {
       const { draft } = await api('/api/enrollments/draft');
       state.selectedIds = draft.validSeccionIds;
@@ -186,6 +235,7 @@ async function loadRouteData() {
     ) {
       state.admSecSelectedCursoId = res.data.cursos[0].id;
     }
+    if (state.admActiveTab === 'turnos' && !state.admTurns.saving) await loadAdminWindows();
   }
 }
 
@@ -681,7 +731,7 @@ function renderStudentDashboard() {
           <h2 class="text-base font-bold text-text-main m-0">Historial de Cursos Aprobados (Kardex)</h2>
           <p class="text-xs text-text-muted m-0 mt-0.5">Base para la validación automática de prerrequisitos del plan ${esc(p.planCodigo)}.</p>
         </div>
-        <span class="px-3 py-1 rounded-lg bg-surface-container-low text-xs font-bold tabular-nums">${p.aprobadosDetalle.length} cursos aprobados</span>
+        <span class="px-3 py-1 rounded-lg bg-surface-container-low text-xs font-bold tabular-nums">${p.aprobadosCursoIds.length} cursos · ${p.creditosAprobados} créditos aprobados</span>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse text-sm">
@@ -817,6 +867,8 @@ function renderEnrollment() {
         ${filtered
           .map((c) => {
             const blocked = !c.cumplePrerrequisitos;
+            const approved = evalRes.approved.has(c.cursoId);
+            const requirement = c.requisitoCreditos;
             return `<div class="card-elevated p-4 ${blocked ? 'border-unsch-amber bg-unsch-amber-bg/30' : ''}" data-testid="course-card-${esc(c.codigo)}">
               <div class="flex justify-between items-start gap-2 mb-2.5">
                 <div>
@@ -829,7 +881,7 @@ function renderEnrollment() {
                 </div>
                 <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${blocked ? 'bg-unsch-alert-bg text-state-danger' : 'bg-unsch-success-bg text-state-success'}">
                   <span class="material-symbols-outlined text-[14px]">${blocked ? 'lock' : 'check_circle'}</span>
-                  ${blocked ? 'Prerrequisito pendiente' : 'Elegible'}
+                  ${approved ? 'Ya aprobado' : blocked ? 'Prerrequisito pendiente' : 'Elegible'}
                 </span>
               </div>
 
@@ -839,15 +891,21 @@ function renderEnrollment() {
                   : ''
               }
 
+              ${requirement ? `<p class="text-xs font-semibold mb-2.5 ${
+                requirement.aprobados != null && requirement.aprobados < requirement.minimo ? 'text-state-danger' : 'text-text-muted'
+              }">Requiere ${requirement.minimo} créditos aprobados.${
+                requirement.aprobados == null ? '' : ` Tienes ${requirement.aprobados}.`
+              }</p>` : ''}
+
               <div class="flex flex-col gap-2">
                 ${
                   c.secciones.length === 0
-                    ? '<div class="text-xs text-text-muted italic">Sin secciones programadas en 2025-I.</div>'
+                    ? '<div class="text-xs text-text-muted italic">Sin secciones programadas para el periodo.</div>'
                     : c.secciones
                         .map((s) => {
                           const sel = state.selectedIds.includes(s.id);
                           const noVac = s.vacantesDisponibles <= 0;
-                          const dis = (blocked || noVac || Boolean(state.receipt)) && !sel;
+                          const dis = Boolean(state.receipt) || (!sel && (approved || blocked || noVac));
                           const pctOcc = Math.round((s.vacantesOcupadas / s.capacidadMaxima) * 100);
                           return `<div class="rounded-lg p-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                             sel ? 'border-primary-container bg-primary/5' : 'border-surface-border bg-surface-container-low/60'
@@ -874,7 +932,7 @@ function renderEnrollment() {
                                   ? 'bg-surface-container-high text-text-muted cursor-not-allowed'
                                   : 'bg-white border border-primary-container text-primary-container hover:bg-primary-container hover:text-white'
                             }">
-                              ${sel ? 'Quitar' : noVac ? 'Sin vacantes' : blocked ? 'Bloqueado' : 'Seleccionar'}
+                              ${sel ? 'Quitar' : approved ? 'Aprobado' : noVac ? 'Sin vacantes' : blocked ? 'Bloqueado' : 'Seleccionar'}
                             </button>
                           </div>`;
                         })
@@ -1063,6 +1121,89 @@ function seriesToCycleJs(serie, paridad) {
   return paridad === 'IMPAR' ? base + 1 : base + 2;
 }
 
+function renderAdminWindows() {
+  const turns = state.admTurns;
+  const cohorts = { REGULAR: 'Regulares', INGRESANTE: 'Ingresantes' };
+  const conditions = { REGULAR: 'Regular', TERCIO_SUPERIOR: 'Tercio superior', OBSERVADO: 'Observado' };
+  const statuses = {
+    ABIERTO: 'Abierto', PROGRAMADO: 'Programado', CERRADO: 'Cerrado',
+    DESHABILITADO: 'Deshabilitado', PENDIENTE_PERIODO: 'Periodo por activar',
+  };
+  const matching = turns.windows?.find((item) => item.cohorte === turns.cohort && item.condicionAcademica === turns.condition);
+  const localTime = (iso) => iso?.replace(/-05:00$/, '') ?? '';
+  const fieldClass = 'mt-1 block w-full min-w-0 rounded-lg border border-surface-border bg-surface-container-low px-3 py-2 text-sm';
+  const disabled = turns.saving ? 'disabled' : '';
+  const options = (labels, current) => Object.entries(labels).map(([key, label]) =>
+    `<option value="${key}" ${current === key ? 'selected' : ''}>${label}</option>`).join('');
+
+  return `<section class="card-elevated flex flex-col gap-5 p-5">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="text-base font-bold text-text-main">Turnos de matrícula</h2>
+        <p class="mt-1 text-sm text-text-muted">Los horarios se guardan en hora de Lima y se aplican a todas las escuelas del periodo por cohorte y condición académica.</p>
+        <p class="mt-1 text-sm text-text-muted">La matrícula abre a la hora de inicio si el periodo está activo, el turno está habilitado y el bloque del alumno está publicado. A la hora de cierre se bloquean las nuevas matrículas.</p>
+      </div>
+      <button type="button" id="refreshAdminTurns" class="rounded-lg border border-surface-border px-3 py-2 text-sm font-semibold" ${disabled}>
+        Actualizar turnos
+      </button>
+    </div>
+    <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <label class="text-sm font-semibold">Periodo del turno
+        <select id="adminTurnPeriod" class="${fieldClass}" ${turns.saving || !turns.periods.length ? 'disabled' : ''}>
+          ${turns.periods.length ? turns.periods.map((period) =>
+            `<option value="${period.id}" ${turns.periodId === period.id ? 'selected' : ''}>${esc(period.codigo)} · ${esc(period.estado)}</option>`).join('')
+            : '<option>Cargando periodos…</option>'}
+        </select>
+      </label>
+      <label class="text-sm font-semibold">Cohorte del turno
+        <select id="adminTurnCohort" class="${fieldClass}" ${disabled}>${options(cohorts, turns.cohort)}</select>
+      </label>
+      <label class="text-sm font-semibold">Condición académica
+        <select id="adminTurnCondition" class="${fieldClass}" ${disabled}>${options(conditions, turns.condition)}</select>
+      </label>
+    </div>
+    ${turns.notice ? `<p role="${turns.notice.error ? 'alert' : 'status'}" class="text-sm ${turns.notice.error ? 'text-state-danger' : 'text-state-success'}">${esc(turns.notice.text)}</p>` : ''}
+    ${turns.loadError ? `<p role="alert" class="text-sm text-state-danger">${esc(turns.loadError)}</p>` : ''}
+    ${turns.windows === null && !turns.loadError ? '<p role="status" class="text-sm text-text-muted">Cargando turnos…</p>' : ''}
+    ${turns.windows === null ? '' : `
+      <form id="adminTurnForm">
+        <fieldset class="flex flex-wrap items-end gap-3" ${disabled}>
+          <label class="min-w-0 text-sm font-semibold">Inicio en Lima
+            <input name="inicio" type="datetime-local" required step="any" class="${fieldClass}"
+              value="${esc(turns.draft?.start ?? localTime(matching?.inicioIso))}" />
+          </label>
+          <label class="min-w-0 text-sm font-semibold">Cierre en Lima
+            <input name="cierre" type="datetime-local" required step="any" class="${fieldClass}"
+              value="${esc(turns.draft?.end ?? localTime(matching?.cierreIso))}" />
+          </label>
+          <label class="flex items-center gap-2 py-2 text-sm font-semibold">
+            <input type="checkbox" name="habilitada" ${(turns.draft?.enabled ?? matching?.habilitadaOti ?? true) ? 'checked' : ''} />
+            Habilitar turno
+          </label>
+          <button type="submit" class="rounded-lg bg-primary-container px-4 py-2 text-sm font-bold text-white">
+            ${turns.saving ? 'Guardando…' : 'Guardar turno'}
+          </button>
+        </fieldset>
+      </form>
+      ${turns.windows.length ? `<div class="overflow-x-auto">
+        <table class="w-full border-collapse text-left text-sm">
+          <thead class="border-b border-surface-border bg-surface-container-low text-text-muted">
+            <tr>${['Cohorte', 'Condición', 'Inicio (Lima)', 'Cierre (Lima)', 'Estado del turno'].map((label) =>
+              `<th scope="col" class="px-3 py-2">${label}</th>`).join('')}</tr>
+          </thead>
+          <tbody>${turns.windows.map((item) => `<tr class="border-b border-surface-border">
+            <td class="px-3 py-2">${esc(cohorts[item.cohorte])}</td>
+            <td class="px-3 py-2">${esc(conditions[item.condicionAcademica])}</td>
+            <td class="whitespace-nowrap px-3 py-2 tabular-nums"><time datetime="${esc(item.inicioIso)}">${esc(localTime(item.inicioIso).replace('T', ' '))}</time></td>
+            <td class="whitespace-nowrap px-3 py-2 tabular-nums"><time datetime="${esc(item.cierreIso)}">${esc(localTime(item.cierreIso).replace('T', ' '))}</time></td>
+            <td class="px-3 py-2 font-semibold">${esc(statuses[item.estado])}</td>
+          </tr>`).join('')}</tbody>
+        </table>
+      </div>` : '<p class="text-sm text-text-muted">Este periodo aún no tiene turnos guardados.</p>'}
+    `}
+  </section>`;
+}
+
 function renderAdmin() {
   const ov = state.adminOverview;
   if (!ov) return '<div class="max-w-7xl mx-auto p-8 text-sm text-text-muted">Cargando Panel OTI...</div>';
@@ -1236,19 +1377,20 @@ function renderAdmin() {
       ${[
         { id: 'secciones', label: 'Secciones y Vacantes', icon: 'event_seat', count: ov.secciones.length },
         { id: 'bloques', label: 'Apertura en Bloque', icon: 'publish', count: allowedSeries.length },
+        { id: 'turnos', label: 'Turnos de matrícula', icon: 'schedule' },
         { id: 'plan', label: 'Plan de Estudios', icon: 'menu_book', count: ov.cursos.length },
         { id: 'pagos', label: 'Control de Pagos', icon: 'payments', count: ov.pagos.length },
         { id: 'auditoria', label: 'Auditoría', icon: 'history', count: ov.auditoria.length },
       ]
         .map(
-          (t) => `<button type="button" data-adm-tab="${t.id}" class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+          (t) => `<button type="button" data-adm-tab="${t.id}" aria-pressed="${tab === t.id}" class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
             tab === t.id
               ? 'bg-primary-container text-white shadow-sm'
               : 'text-on-surface-variant hover:bg-white hover:text-primary'
           }">
-            <span class="material-symbols-outlined text-[17px]">${t.icon}</span>
+            <span aria-hidden="true" class="material-symbols-outlined text-[17px]">${t.icon}</span>
             <span>${t.label}</span>
-            <span class="px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${tab === t.id ? 'bg-white/20 text-white' : 'bg-surface-container-high text-text-muted'}">${t.count}</span>
+            ${t.count == null ? '' : `<span class="px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${tab === t.id ? 'bg-white/20 text-white' : 'bg-surface-container-high text-text-muted'}">${t.count}</span>`}
           </button>`,
         )
         .join('')}
@@ -1417,6 +1559,8 @@ function renderAdmin() {
           </div>`
         : ''
     }
+
+    ${tab === 'turnos' ? renderAdminWindows() : ''}
 
     <!-- TAB 2: PLAN DE ESTUDIOS -->
     ${
@@ -1904,8 +2048,72 @@ function render() {
   document.querySelectorAll('[data-adm-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.admActiveTab = btn.getAttribute('data-adm-tab') || 'secciones';
+      if (state.admActiveTab === 'turnos' && !state.admTurns.saving) {
+        void loadAdminWindows().then(render);
+      }
       render();
     });
+  });
+
+  document.getElementById('refreshAdminTurns')?.addEventListener('click', () => {
+    state.admTurns.draft = null;
+    state.admTurns.notice = null;
+    void loadAdminWindows().then(render);
+    render();
+  });
+  document.getElementById('adminTurnPeriod')?.addEventListener('change', (event) => {
+    state.admTurns.periodId = Number(event.currentTarget.value);
+    state.admTurns.draft = null;
+    state.admTurns.notice = null;
+    void loadAdminWindows().then(render);
+    render();
+  });
+  for (const [id, key] of [['adminTurnCohort', 'cohort'], ['adminTurnCondition', 'condition']]) {
+    document.getElementById(id)?.addEventListener('change', (event) => {
+      state.admTurns[key] = event.currentTarget.value;
+      state.admTurns.draft = null;
+      state.admTurns.notice = null;
+      render();
+      document.getElementById(id)?.focus();
+    });
+  }
+  document.getElementById('adminTurnForm')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const turns = state.admTurns;
+    if (turns.saving) return;
+    const data = new FormData(event.currentTarget);
+    turns.draft = { start: String(data.get('inicio')), end: String(data.get('cierre')), enabled: data.has('habilitada') };
+    const start = toLimaIso(turns.draft.start);
+    const end = toLimaIso(turns.draft.end);
+    if (!(Date.parse(start) < Date.parse(end))) {
+      turns.notice = { error: true, text: 'El inicio debe ser anterior al cierre.' };
+      render();
+      return;
+    }
+    turns.saving = true;
+    turns.notice = null;
+    render();
+    try {
+      await api('/api/admin/windows', {
+        method: 'PUT',
+        body: JSON.stringify({
+          periodoId: turns.periodId,
+          cohorte: turns.cohort,
+          condicionAcademica: turns.condition,
+          inicioIso: start,
+          cierreIso: end,
+          habilitadaOti: turns.draft.enabled,
+        }),
+      });
+      turns.draft = null;
+      turns.notice = { error: false, text: 'Turno guardado.' };
+      await loadAdminWindows();
+    } catch (error) {
+      turns.notice = { error: true, text: error.message };
+    } finally {
+      turns.saving = false;
+      render();
+    }
   });
 
   document.querySelectorAll('[data-pick-course]').forEach((btn) => {

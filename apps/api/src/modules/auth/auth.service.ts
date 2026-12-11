@@ -364,13 +364,15 @@ export async function getStudentProfileById(
   let effectiveCondicion = row.condicion_academica;
   let invictoAcreditado = false;
   let creditosObligatorios: number | null = null;
+  let maxElectivosPorPeriodo: number | null = null;
 
   if (currentPeriod) {
     const periodProfile = await db
       .prepare(
         `SELECT pp.plan_id, pp.serie, pp.ciclo, pp.condicion_academica,
                 pp.invicto_acreditado, pp.creditos_obligatorios, pe.programa_id, pe.activo,
-                pe.codigo AS plan_codigo, pe.creditos_regulares, pe.creditos_excelencia, pe.creditos_minimos
+                pe.codigo AS plan_codigo, pe.creditos_regulares, pe.creditos_excelencia,
+                pe.creditos_minimos, pe.max_electivos_por_periodo
          FROM perfil_academico_periodo pp
          JOIN planes_estudio pe ON pe.id = pp.plan_id
          WHERE pp.estudiante_id = ? AND pp.periodo_id = ?
@@ -390,6 +392,7 @@ export async function getStudentProfileById(
         creditos_regulares: number;
         creditos_excelencia: number;
         creditos_minimos: number;
+        max_electivos_por_periodo: number | null;
       }>();
 
     if (periodProfile) {
@@ -403,6 +406,7 @@ export async function getStudentProfileById(
       effectiveCondicion = periodProfile.condicion_academica;
       invictoAcreditado = periodProfile.invicto_acreditado === 1;
       creditosObligatorios = periodProfile.creditos_obligatorios;
+      maxElectivosPorPeriodo = periodProfile.max_electivos_por_periodo;
       if (periodProfile.programa_id !== row.programa_id || periodProfile.activo !== 1) {
         incidencias.push('El plan del periodo no está vigente para el programa registrado.');
       }
@@ -428,13 +432,15 @@ export async function getStudentProfileById(
   // RF-05 / RN-02 / RN-18 / CA-21: evaluar Kardex por acta definitiva, nota >= 11, periodo anterior y plan aplicable
   const kardexRes = await db
     .prepare(
-      `SELECT k.curso_id, c.codigo, c.nombre, k.periodo_codigo, k.nota, k.estado_acta, k.plan_id
+      `SELECT k.curso_id, c.codigo, COALESCE(pc.nombre_asignatura, c.nombre) AS nombre,
+              k.periodo_codigo, k.nota, k.estado_acta, k.plan_id, pc.creditos
        FROM kardex_aprobados k
        JOIN cursos c ON c.id = k.curso_id
+       LEFT JOIN plan_cursos pc ON pc.curso_id = k.curso_id AND pc.plan_id = ?
        WHERE k.estudiante_id = ?
        ORDER BY k.periodo_codigo ASC, c.codigo ASC`,
     )
-    .bind(estudianteId)
+    .bind(effectivePlanId, estudianteId)
     .all<{
       curso_id: number;
       codigo: string;
@@ -443,25 +449,12 @@ export async function getStudentProfileById(
       nota: number;
       estado_acta: KardexActStatus;
       plan_id: number | null;
+      creditos: number | null;
     }>();
 
-  const approvedSet = getApprovedCourseIdsFromKardex(
-    kardexRes.results.map((r) => ({
-      cursoId: r.curso_id,
-      periodoCodigo: r.periodo_codigo,
-      nota: r.nota,
-      estadoActa: r.estado_acta,
-      planId: r.plan_id,
-    })),
-    {
-      currentPeriodCode: currentPeriod?.codigo ?? null,
-      planId: effectivePlanId,
-      minGrade: 11,
-    },
-  );
-
+  const creditsByCourse = new Map<number, number>();
   const kardexHistorial = kardexRes.results.map((r) => {
-    const singleApproved = getApprovedCourseIdsFromKardex(
+    const singleApproved = r.creditos !== null && currentPeriod !== null && getApprovedCourseIdsFromKardex(
       [
         {
           cursoId: r.curso_id,
@@ -477,6 +470,7 @@ export async function getStudentProfileById(
         minGrade: 11,
       },
     ).has(r.curso_id);
+    if (singleApproved && r.creditos !== null) creditsByCourse.set(r.curso_id, r.creditos);
 
     return {
       cursoId: r.curso_id,
@@ -491,6 +485,7 @@ export async function getStudentProfileById(
   });
 
   const aprobadosDetalle = kardexHistorial.filter((k) => k.aprobadoDefinitivo);
+  const creditosAprobados = Array.from(creditsByCourse.values()).reduce((total, credits) => total + credits, 0);
 
   const creditosMaximos = getMaxCreditsForCondition(effectiveCondicion, {
     regular: effectiveRegCredits,
@@ -519,6 +514,8 @@ export async function getStudentProfileById(
     periodoIngreso: row.periodo_ingreso,
     periodoCodigo: currentPeriod?.codigo ?? null,
     creditosObligatorios,
+    creditosAprobados,
+    maxElectivosPorPeriodo,
     invictoAcreditado,
     serieActual: effectiveSerie,
     cicloActual: effectiveCiclo,
@@ -528,7 +525,7 @@ export async function getStudentProfileById(
     creditosMaximos,
     perfilCompleto: uniqueIncidencias.length === 0,
     perfilIncidencias: uniqueIncidencias,
-    aprobadosCursoIds: Array.from(approvedSet),
+    aprobadosCursoIds: Array.from(creditsByCourse.keys()),
     aprobadosDetalle,
     kardexHistorial,
   };

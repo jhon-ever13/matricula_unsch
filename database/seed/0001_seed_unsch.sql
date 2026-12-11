@@ -19,9 +19,9 @@ INSERT OR IGNORE INTO prefijos_escuela (prefijo, escuela_id, programa_id, descri
   ('27', 1, 1, 'Ingeniería de Sistemas', 1),
   ('07', 2, 2, 'Administración de Empresas', 1);
 
-INSERT OR IGNORE INTO planes_estudio (id, programa_id, codigo, anio, creditos_regulares, creditos_excelencia, creditos_minimos, activo) VALUES
-  (1, 1, '2018-R', 2018, 22, 26, 12, 1),
-  (2, 2, '2018-R', 2018, 22, 26, 12, 1);
+INSERT OR IGNORE INTO planes_estudio (id, programa_id, codigo, anio, creditos_regulares, creditos_excelencia, creditos_minimos, activo, max_electivos_por_periodo) VALUES
+  (1, 1, '2018-R', 2018, 22, 26, 12, 1, 1),
+  (2, 2, '2018-R', 2018, 22, 26, 12, 1, NULL);
 
 -- 2. Periodos Academicos
 INSERT OR IGNORE INTO periodos_academicos (id, codigo, nombre, fecha_inicio, fecha_fin, estado, fase) VALUES
@@ -30,87 +30,21 @@ INSERT OR IGNORE INTO periodos_academicos (id, codigo, nombre, fecha_inicio, fec
 
 -- 3. Catalogo de Asignaturas
 INSERT OR IGNORE INTO cursos (id, codigo, nombre, horas_teoria, horas_practica, horas_laboratorio, activo) VALUES
-  (1,  'IS-301', 'Estructura de Datos y Algoritmos', 2, 2, 2, 1),
-  (2,  'IS-302', 'Base de Datos I', 2, 0, 2, 1),
-  (3,  'IS-303', 'Ingeniería de Software I', 2, 2, 0, 1),
-  (4,  'IS-341', 'Base de Datos II', 2, 0, 2, 1),
-  (5,  'IS-401', 'Arquitectura de Software', 2, 0, 2, 1),
-  (6,  'IS-402', 'Inteligencia Artificial', 2, 0, 2, 1),
-  (7,  'IS-403', 'Redes y Teleproceso', 2, 0, 2, 1),
-  (8,  'IS-404', 'Ingeniería de Requerimientos', 2, 1, 0, 1),
-  (9,  'IS-405', 'Sistemas Distribuidos', 2, 0, 2, 1),
-  (10, 'IS-406', 'Taller Integrador de Desarrollo Sabatino', 0, 0, 4, 1),
-  (11, 'IS-407', 'Seguridad Informática', 2, 0, 2, 1),
-  (12, 'IS-408', 'Gestión de Proyectos de TI', 2, 2, 0, 1),
   (13, 'AD-201', 'Fundamentos de Administración', 2, 2, 0, 1),
   (14, 'AD-202', 'Contabilidad Gerencial', 2, 2, 0, 1);
 
 -- 4. Cursos dentro de Planes de Estudio (Series UNSCH 100-700)
 INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, ciclo, serie, paridad_semestre, creditos, tipo) VALUES
-  (1,  1, 1,  5, 300, 'IMPAR', 4, 'OBLIGATORIO'),
-  (2,  1, 2,  5, 300, 'IMPAR', 4, 'OBLIGATORIO'),
-  (3,  1, 3,  5, 300, 'IMPAR', 4, 'OBLIGATORIO'),
-  (4,  1, 4,  6, 300, 'PAR',   4, 'OBLIGATORIO'),
-  (5,  1, 5,  7, 400, 'IMPAR', 4, 'OBLIGATORIO'),
-  (6,  1, 6,  7, 400, 'IMPAR', 4, 'OBLIGATORIO'),
-  (7,  1, 7,  6, 300, 'PAR',   4, 'OBLIGATORIO'),
-  (8,  1, 8,  7, 400, 'IMPAR', 3, 'OBLIGATORIO'),
-  (9,  1, 9,  8, 400, 'PAR',   4, 'OBLIGATORIO'),
-  (10, 1, 10, 7, 400, 'IMPAR', 2, 'ELECTIVO'),
-  (11, 1, 11, 7, 400, 'IMPAR', 3, 'ELECTIVO'),
-  (12, 1, 12, 8, 400, 'PAR',   4, 'OBLIGATORIO'),
   (13, 2, 13, 3, 200, 'IMPAR', 4, 'OBLIGATORIO'),
   (14, 2, 14, 4, 200, 'PAR',   4, 'OBLIGATORIO');
 
--- 5. Prerrequisitos
-INSERT OR IGNORE INTO prerrequisitos (id, plan_curso_id, curso_requisito_id, nota_minima) VALUES
-  (1, 4, 2, 11.0), -- IS-341 requiere IS-302
-  (2, 5, 3, 11.0), -- IS-401 requiere IS-303
-  (3, 6, 1, 11.0), -- IS-402 requiere IS-301
-  (4, 8, 3, 11.0), -- IS-404 requiere IS-303
-  (5, 9, 7, 11.0); -- IS-405 requiere IS-403
-
 -- 6. Secciones del Periodo 2025-I (id = 2) aisladas por Escuela Profesional
 INSERT OR IGNORE INTO secciones (id, curso_id, periodo_id, escuela_id, codigo_seccion, docente, aula, capacidad_maxima, vacantes_ocupadas, activa) VALUES
-  (1,  4,  2, 1, 'A', 'Mg. Elena Mendoza Soto',     'Pab. Sistemas Lab-02', 30, 12, 1), -- IS-341 A (18 disp)
-  (2,  5,  2, 1, 'A', 'Dr. Víctor Chávez Quispe',   'Pab. Sistemas S-304',  30, 15, 1), -- IS-401 A (15 disp)
-  (3,  5,  2, 1, 'B', 'Dr. Víctor Chávez Quispe',   'Pab. Sistemas S-305',  20, 20, 1), -- IS-401 B (0 disp - AGOTADA)
-  (4,  6,  2, 1, 'A', 'Ing. Sofía Huamán Prado',    'Pab. Sistemas S-202',  25, 10, 1), -- IS-402 A (15 disp)
-  (5,  7,  2, 1, 'A', 'Ing. Mario Palomino Vega',   'Pab. Redes R-101',     28, 14, 1), -- IS-403 A (14 disp)
-  (6,  8,  2, 1, 'A', 'Mg. Lucía Ramos Ayala',      'Pab. Sistemas S-104',  30, 8,  1), -- IS-404 A (CRUCE con IS-402 A en Lunes 09:30-11:30)
-  (7,  8,  2, 1, 'B', 'Mg. Lucía Ramos Ayala',      'Pab. Sistemas S-105',  30, 6,  1), -- IS-404 B (SIN CRUCE)
-  (8,  9,  2, 1, 'A', 'Dr. Andrés Bellido Torres',  'Pab. Sistemas S-301',  25, 5,  1), -- IS-405 A (Prerrequisito IS-403)
-  (9,  10, 2, 1, 'U', 'Ing. Raúl Gálvez Cárdenas',  'Auditorio Sistemas',   35, 11, 1), -- IS-406 U (Taller Sabatino)
-  (10, 11, 2, 1, 'A', 'Ing. Karla Paredes Ochoa',   'Lab Ciberseguridad',   25, 10, 1), -- IS-407 A (15 disp)
-  (11, 12, 2, 1, 'A', 'Mg. Patricia Vargas León',   'Pab. Sistemas S-302',  30, 9,  1), -- IS-408 A (21 disp)
-  (12, 12, 2, 1, 'K', 'Mg. Patricia Vargas León',   'Lab Cómputo K6',        5, 0,  1), -- IS-408 K (5 vacantes exclusivas para k6 / carrera)
   (13, 13, 2, 2, 'A', 'Mg. César Huerta Medina',    'Pab. Económicas E-101',40, 12, 1), -- AD-201 A
   (14, 14, 2, 2, 'A', 'Mg. Rosa Quispe Contreras',  'Pab. Económicas E-102',40, 10, 1); -- AD-202 A
 
 -- 7. Horarios de Secciones (Tipologia: TEORIA, PRACTICA, LABORATORIO, TALLER)
 INSERT OR IGNORE INTO horarios (id, seccion_id, dia_semana, hora_inicio, hora_fin, tipo_sesion, aula_detalle) VALUES
-  (1,  1,  'LUNES',     '07:00', '09:00', 'TEORIA',      'Aula S-201'),
-  (2,  1,  'MIERCOLES', '07:00', '09:00', 'LABORATORIO', 'Lab Cómputo 02'),
-  (3,  2,  'MARTES',    '08:00', '10:00', 'TEORIA',      'Aula S-304'),
-  (4,  2,  'JUEVES',    '08:00', '10:00', 'LABORATORIO', 'Lab Arquitectura 01'),
-  (5,  3,  'LUNES',     '14:00', '16:00', 'TEORIA',      'Aula S-305'),
-  (6,  3,  'VIERNES',   '14:00', '16:00', 'PRACTICA',    'Aula S-305'),
-  (7,  4,  'LUNES',     '09:00', '11:00', 'TEORIA',      'Aula S-202'),
-  (8,  4,  'MIERCOLES', '09:00', '11:00', 'LABORATORIO', 'Lab IA-01'),
-  (9,  5,  'MARTES',    '10:00', '12:00', 'TEORIA',      'Aula R-101'),
-  (10, 5,  'JUEVES',    '10:00', '12:00', 'LABORATORIO', 'Lab Redes Cisco'),
-  (11, 6,  'LUNES',     '09:30', '11:30', 'TEORIA',      'Aula S-104'),
-  (12, 6,  'VIERNES',   '08:00', '10:00', 'PRACTICA',    'Aula S-104'),
-  (13, 7,  'VIERNES',   '10:00', '12:00', 'TEORIA',      'Aula S-105'),
-  (14, 7,  'VIERNES',   '12:00', '13:00', 'PRACTICA',    'Aula S-105'),
-  (15, 8,  'MIERCOLES', '14:00', '16:00', 'TEORIA',      'Aula S-301'),
-  (16, 8,  'JUEVES',    '14:00', '16:00', 'LABORATORIO', 'Lab Distribuidos'),
-  (17, 9,  'SABADO',    '08:00', '12:00', 'TALLER',      'Taller Sabatino EPIS'),
-  (18, 10, 'JUEVES',    '16:00', '18:00', 'TEORIA',      'Aula S-208'),
-  (19, 10, 'VIERNES',   '16:00', '18:00', 'LABORATORIO', 'Lab Ciberseguridad'),
-  (20, 11, 'MIERCOLES', '16:00', '18:00', 'TEORIA',      'Aula S-302'),
-  (21, 11, 'VIERNES',   '18:00', '20:00', 'PRACTICA',    'Aula S-302'),
-  (22, 12, 'SABADO',    '14:00', '17:00', 'LABORATORIO', 'Lab Cómputo K6'),
   (23, 13, 'LUNES',     '08:00', '10:00', 'TEORIA',      'Aula E-101'),
   (24, 13, 'MIERCOLES', '08:00', '10:00', 'PRACTICA',    'Aula E-101'),
   (25, 14, 'MARTES',    '08:00', '10:00', 'TEORIA',      'Aula E-102'),
@@ -138,21 +72,6 @@ INSERT OR IGNORE INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_
   (2, 2, 1, 400, 7, 'TERCIO_SUPERIOR'),
   (3, 2, 1, 300, 6, 'REGULAR'),
   (4, 2, 2, 200, 4, 'REGULAR');
-
--- 10. Kardex Historico de Estudiantes Demo (incluye intento desaprobado 09 + aprobacion definitiva 14 y nota provisional sin cierre para CA-21)
-INSERT OR IGNORE INTO kardex_aprobados (estudiante_id, curso_id, periodo_codigo, nota, estado_acta, plan_id) VALUES
-  (1, 1, '2023-II',  9.0, 'DEFINITIVO',  1),
-  (1, 1, '2024-I',  14.0, 'DEFINITIVO',  1),
-  (1, 2, '2024-II', 15.0, 'DEFINITIVO',  1),
-  (1, 3, '2024-II', 14.0, 'DEFINITIVO',  1),
-  (1, 7, '2024-II', 13.0, 'PROVISIONAL', 1),
-  (2, 1, '2023-II', 16.0, 'DEFINITIVO',  1),
-  (2, 2, '2024-I',  16.5, 'DEFINITIVO',  1),
-  (2, 3, '2024-I',  15.5, 'DEFINITIVO',  1),
-  (2, 7, '2024-II', 16.0, 'DEFINITIVO',  1),
-  (3, 1, '2024-I',  13.0, 'DEFINITIVO',  1),
-  (3, 2, '2024-II', 12.5, 'DEFINITIVO',  1),
-  (3, 3, '2024-II', 13.0, 'DEFINITIVO',  1);
 
 -- 11. Pagos de Estudiantes Demo (Periodo 2025-I)
 INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES
@@ -267,7 +186,7 @@ VALUES
 INSERT OR IGNORE INTO bloques_oferta (periodo_id, escuela_id, plan_id, serie, paridad_semestre, cohorte, estado, electivos_ids_json, publicado_at)
 VALUES
   (2, 1, 1, 300, 'IMPAR', 'REGULAR', 'PUBLICADO', '[]', '2025-03-17T08:00:00-05:00'),
-  (2, 1, 1, 400, 'IMPAR', 'REGULAR', 'PUBLICADO', '[10,11]', '2025-03-17T08:00:00-05:00'),
+  (2, 1, 1, 400, 'IMPAR', 'REGULAR', 'PUBLICADO', '[]', '2025-03-17T08:00:00-05:00'),
   (2, 2, 2, 200, 'IMPAR', 'REGULAR', 'PUBLICADO', '[]', '2025-03-17T08:00:00-05:00');
 
 UPDATE perfil_academico_periodo SET invicto_acreditado = 1 WHERE estudiante_id = 2 AND periodo_id = 2;

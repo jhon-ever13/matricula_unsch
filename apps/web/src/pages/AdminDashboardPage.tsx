@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '../api/client.ts';
+import { EnrollmentWindowsPanel } from '../components/EnrollmentWindowsPanel.tsx';
 import { UnschShield } from '../components/InstitutionalLayout.tsx';
 import type { AdminOverview, PaymentStatus } from '../shared.ts';
 import { getAllowedSeriesForMax } from '../shared.ts';
 
-type AdminTab = 'secciones' | 'bloques' | 'plan' | 'pagos' | 'auditoria';
+type AdminTab = 'secciones' | 'bloques' | 'turnos' | 'plan' | 'pagos' | 'auditoria';
 
 export function AdminDashboardPage() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -257,24 +258,6 @@ export function AdminDashboardPage() {
     }
   };
 
-  const handleSaveWindow = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const periodoId = blockPeriod ?? overview?.periodo.id;
-    if (!periodoId) return;
-    const data = new FormData(event.currentTarget);
-    try {
-      setErrorMsg(null);
-      await apiClient.saveEnrollmentWindow({
-        periodoId, cohorte: blockCohorte, condicionAcademica: String(data.get('condicion')),
-        inicioIso: `${data.get('inicio')}:00-05:00`, cierreIso: `${data.get('cierre')}:00-05:00`,
-        habilitadaOti: data.has('habilitada'),
-      });
-      setMessage('Turno guardado en hora de Lima.');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No se pudo guardar el turno.');
-    }
-  };
-
   const handleCreateSection = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -348,9 +331,10 @@ export function AdminDashboardPage() {
     return 'bg-unsch-amber-bg text-state-warning';
   };
 
-  const tabs: Array<{ id: AdminTab; label: string; icon: string; count: number }> = [
+  const tabs: Array<{ id: AdminTab; label: string; icon: string; count?: number }> = [
     { id: 'secciones', label: 'Secciones y Vacantes', icon: 'event_seat', count: overview.secciones.length },
     { id: 'bloques', label: 'Apertura en Bloque', icon: 'publish', count: allowedSeries.length },
+    { id: 'turnos', label: 'Turnos de matrícula', icon: 'schedule' },
     { id: 'plan', label: 'Plan de Estudios', icon: 'menu_book', count: overview.cursos.length },
     { id: 'pagos', label: 'Control de Pagos', icon: 'payments', count: overview.pagos.length },
     { id: 'auditoria', label: 'Auditoría', icon: 'history', count: overview.auditoria.length },
@@ -641,6 +625,7 @@ export function AdminDashboardPage() {
           <button
             key={t.id}
             type="button"
+            aria-pressed={activeTab === t.id}
             onClick={() => setActiveTab(t.id)}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
               activeTab === t.id
@@ -648,15 +633,15 @@ export function AdminDashboardPage() {
                 : 'text-on-surface-variant hover:bg-white hover:text-primary'
             }`}
           >
-            <span className="material-symbols-outlined text-[17px]">{t.icon}</span>
+            <span aria-hidden="true" className="material-symbols-outlined text-[17px]">{t.icon}</span>
             <span>{t.label}</span>
-            <span
+            {t.count !== undefined && <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${
                 activeTab === t.id ? 'bg-white/20 text-white' : 'bg-surface-container-high text-text-muted'
               }`}
             >
               {t.count}
-            </span>
+            </span>}
           </button>
         ))}
       </div>
@@ -993,19 +978,6 @@ export function AdminDashboardPage() {
               Autorizar cohorte ingresante en semestre par
             </label>
           )}
-          <form onSubmit={(event) => void handleSaveWindow(event)} className="flex flex-wrap items-end gap-2 border-t pt-3 text-sm">
-            <label>Turno de la cohorte
-              <select name="condicion" className="block rounded border p-1">
-                <option value="REGULAR">Regular</option>
-                <option value="TERCIO_SUPERIOR">Tercio superior</option>
-                <option value="OBSERVADO">Observado</option>
-              </select>
-            </label>
-            <label>Inicio en Lima <input name="inicio" type="datetime-local" className="block rounded border p-1" required /></label>
-            <label>Cierre en Lima <input name="cierre" type="datetime-local" className="block rounded border p-1" required /></label>
-            <label className="px-1 py-1"><input type="checkbox" name="habilitada" defaultChecked /> Habilitado</label>
-            <button type="submit" className="rounded border px-3 py-1">Guardar turno</button>
-          </form>
           <div className="flex flex-wrap gap-3 pt-1">
             <button
               type="button"
@@ -1026,6 +998,8 @@ export function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {activeTab === 'turnos' && <EnrollmentWindowsPanel initialPeriodId={blockPeriod ?? overview.periodo.id} />}
 
       {/* TAB 2: PLAN DE ESTUDIOS */}
       {activeTab === 'plan' && (

@@ -38,7 +38,7 @@ try {
     .get();
   db.close();
 
-  console.log('\nVerificacion SQL Post-Carga (IS-408 K):', {
+  console.log('\nVerificacion SQL Post-Carga (IS-480 K):', {
     capacidadMaxima: sec.capacidad_maxima,
     vacantesOcupadas: sec.vacantes_ocupadas,
     detallesConfirmados: det.c,

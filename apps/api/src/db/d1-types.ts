@@ -24,8 +24,22 @@ export interface D1Database {
   exec(query: string): Promise<void>;
 }
 
+export interface ReceiptArchiveMessage {
+  version: 1;
+  matriculaId: number;
+}
+
 export interface Env {
   DB: D1Database;
+  RECEIPT_QUEUE?: {
+    send(message: ReceiptArchiveMessage): Promise<void>;
+  };
+  RECEIPT_ARCHIVE?: {
+    put(key: string, value: string, options: {
+      onlyIf: Headers;
+      httpMetadata: { contentType: string; cacheControl: string };
+    }): Promise<unknown>;
+  };
   JWT_SECRET?: string;
   IZIPAY_MODE?: string;
   IZIPAY_MERCHANT_CODE?: string;

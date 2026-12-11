@@ -1,5 +1,6 @@
 import type {
   AcademicCondition,
+  ApprovedCreditsRequirement,
   CourseSeries,
   KardexActStatus,
   OfferingSection,
@@ -343,11 +344,24 @@ export function validatePrerequisites(
   return violations;
 }
 
+export function hasPendingCreditRequirement(
+  requirement: ApprovedCreditsRequirement | null | undefined,
+): boolean {
+  return requirement != null && requirement.aprobados !== null && requirement.aprobados < requirement.minimo;
+}
+
+export function electiveLimitExceeded(sections: OfferingSection[], maxElectives: number | null | undefined): boolean {
+  if (maxElectives == null) return false;
+  const electiveIds = new Set(sections.filter((section) => section.tipoCurso === 'ELECTIVO').map((section) => section.cursoId));
+  return electiveIds.size > maxElectives;
+}
+
 export function evaluateEnrollmentEligibility(params: {
   sections: OfferingSection[];
   approvedCourseIds: ReadonlySet<number>;
   condicionAcademica: AcademicCondition;
   paymentStatus: PaymentStatus;
+  maxElectives?: number | null;
   planLimits?: { regular?: number; excelencia?: number; observado?: number; minimos?: number };
 }): ValidationResult {
   const { sections, approvedCourseIds, condicionAcademica, paymentStatus, planLimits } = params;
@@ -373,6 +387,15 @@ export function evaluateEnrollmentEligibility(params: {
   for (const sec of sections) {
     if (!uniqueCreditsByCourse.has(sec.cursoId)) {
       uniqueCreditsByCourse.set(sec.cursoId, sec.creditos);
+      const requirement = sec.requisitoCreditos;
+      if (requirement && hasPendingCreditRequirement(requirement)) {
+        issues.push({
+          code: 'CREDITOS_PREVIOS_INSUFICIENTES',
+          seccionId: sec.id,
+          cursoId: sec.cursoId,
+          message: `${sec.cursoCodigo} requiere ${requirement.minimo} créditos aprobados. Tienes ${requirement.aprobados}.`,
+        });
+      }
     }
     if (approvedCourseIds.has(sec.cursoId)) {
       issues.push({
@@ -390,6 +413,15 @@ export function evaluateEnrollmentEligibility(params: {
         message: `La sección ${sec.cursoCodigo} - Sec. ${sec.codigoSeccion} no cuenta con vacantes disponibles.`,
       });
     }
+  }
+
+  if (electiveLimitExceeded(sections, params.maxElectives)) {
+    issues.push({
+      code: 'LIMITE_ELECTIVOS',
+      message: params.maxElectives === 1
+        ? 'Tu plan permite elegir un electivo por periodo.'
+        : `Tu plan permite elegir hasta ${params.maxElectives} electivos por periodo.`,
+    });
   }
 
   const totalCredits = Array.from(uniqueCreditsByCourse.values()).reduce((acc, c) => acc + c, 0);

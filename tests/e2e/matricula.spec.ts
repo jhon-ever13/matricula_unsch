@@ -15,24 +15,27 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
 
     await expect(page).toHaveURL(/\/estudiante/);
     await expect(page.getByRole('heading', { name: 'Jhon Quispe Huamán' })).toBeVisible();
+    await expect(page.getByText('3 cursos · 12 créditos aprobados')).toBeVisible();
 
     await page.getByText('Ir a Matricularme', { exact: true }).click();
     await expect(page).toHaveURL(/\/matricula/);
 
-    // IS-405 corresponde a un ciclo par y queda fuera de la oferta de 2025-I.
-    await expect(page.getByTestId('select-section-IS-405-A')).toHaveCount(0);
+    // IS-486 corresponde a un ciclo par y queda fuera de la oferta de 2025-I.
+    await expect(page.getByTestId('select-section-IS-486-A')).toHaveCount(0);
+    await expect(page.getByTestId('course-card-IS-487')).toContainText('Requiere 85 créditos aprobados. Tienes 12.');
+    await expect(page.getByTestId('select-section-IS-487-A')).toBeDisabled();
 
-    // Escenario 5: Seccion IS-401 B agotada (0/20) bloqueada
-    await expect(page.getByTestId('select-section-IS-401-B')).toBeDisabled();
+    // Escenario 5: Seccion IS-489 B agotada (0/20) bloqueada
+    await expect(page.getByTestId('select-section-IS-489-B')).toBeDisabled();
 
-    // Escenario 4: Deteccion de cruce horario al elegir IS-402 A (Lun 09-11) + IS-404 A (Lun 09:30-11:30)
-    await page.getByTestId('select-section-IS-402-A').click();
-    await page.getByTestId('select-section-IS-404-A').click();
+    // Escenario 4: Deteccion de cruce horario al elegir IS-483 A (Lun 09-11) + IS-481 A (Lun 09:30-11:30)
+    await page.getByTestId('select-section-IS-483-A').click();
+    await page.getByTestId('select-section-IS-481-A').click();
     await expect(page.getByTestId('schedule-status-badge')).toContainText('Cruce');
 
-    // Cambiar a IS-404 B y agregar IS-406 U (Taller Sabatino).
-    await page.getByTestId('select-section-IS-404-B').click();
-    await page.getByTestId('select-section-IS-406-U').click();
+    // Cambiar a IS-481 B y agregar DE-481 U.
+    await page.getByTestId('select-section-IS-481-B').click();
+    await page.getByTestId('select-section-DE-481-U').click();
     await expect(page.getByTestId('schedule-status-badge')).toContainText('0 Cruces');
 
     // Escenario 2 y 8: Confirmar matricula y visualizar constancia oficial
@@ -66,7 +69,7 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
     await page.getByRole('button', { name: /Ingresar al Sistema/i }).click();
 
     await expect(page).toHaveURL(/\/admin/);
-    const expand = page.getByTestId('add-vacancies-IS-401-B');
+    const expand = page.getByTestId('add-vacancies-IS-489-B');
     await expect(expand).toBeVisible();
     const reason = page.getByRole('textbox', { name: 'Motivo de ampliación' });
     if (await reason.isVisible()) {
@@ -76,5 +79,47 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
     }
     await expand.click();
     await expect(page.getByText(/20 \/ 25/)).toBeVisible();
+  });
+
+  test('OTI programa y edita un turno con fecha y hora de Lima', async ({ browser, baseURL }) => {
+    test.setTimeout(60_000);
+    const context = await browser.newContext({ baseURL, timezoneId: 'Asia/Tokyo' });
+    try {
+      const page = await context.newPage();
+      await page.goto('/');
+      await page.locator('#unsch-user').fill('admin.oti');
+      await page.locator('#unsch-pass').fill('Unsch2025!');
+      await page.getByRole('button', { name: /Ingresar al Sistema/i }).click();
+
+      await expect(page).toHaveURL(/\/admin/);
+      await page.getByRole('button', { name: 'Turnos de matrícula' }).click();
+      const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+      await page.getByLabel('Inicio en Lima').fill(`${day}T08:00`);
+      await page.getByLabel('Cierre en Lima').fill(`${day}T07:00`);
+      await page.getByRole('button', { name: 'Guardar turno' }).click();
+      await expect(page.getByRole('alert')).toContainText('El inicio debe ser anterior al cierre.');
+
+      const saved = page.waitForResponse((response) =>
+        response.request().method() === 'PUT' && response.url().endsWith('/api/admin/windows'));
+      await page.getByLabel('Cierre en Lima').fill(`${day}T10:00`);
+      await page.getByRole('button', { name: 'Guardar turno' }).click();
+      const response = await saved;
+      expect(response.ok()).toBe(true);
+      expect(response.request().postDataJSON()).toMatchObject({
+        inicioIso: `${day}T08:00:00-05:00`,
+        cierreIso: `${day}T10:00:00-05:00`,
+      });
+      await expect(page.getByRole('status').filter({ hasText: 'Turno guardado.' })).toBeVisible();
+      await expect(page.getByRole('cell', { name: 'Programado' })).toBeVisible();
+
+      await page.reload();
+      await page.getByRole('button', { name: 'Turnos de matrícula' }).click();
+      await expect(page.getByLabel('Inicio en Lima')).toHaveValue(`${day}T08:00`);
+      await page.getByLabel('Habilitar turno').uncheck();
+      await page.getByRole('button', { name: 'Guardar turno' }).click();
+      await expect(page.getByRole('cell', { name: 'Deshabilitado' })).toBeVisible();
+    } finally {
+      await context.close();
+    }
   });
 });

@@ -39,7 +39,36 @@
           "database_id": "00000000-0000-0000-0000-000000000000",
           "migrations_dir": "../../database/migrations"
         }
-      ]
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "RECEIPT_QUEUE",
+            "queue": "matricula-unsch-constancias-staging"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "matricula-unsch-constancias-staging",
+            "max_batch_size": 10,
+            "max_batch_timeout": 3,
+            "max_retries": 4,
+            "retry_delay": 30,
+            "dead_letter_queue": "matricula-unsch-constancias-staging-dlq"
+          }
+        ]
+      },
+      "r2_buckets": [
+        {
+          "binding": "RECEIPT_ARCHIVE",
+          "bucket_name": "matricula-unsch-constancias-staging"
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "* * * * *"
+        ]
+      }
     },
     "production": {
       "name": "matricula-unsch-prod",
@@ -54,7 +83,65 @@
           "database_id": "00000000-0000-0000-0000-000000000000",
           "migrations_dir": "../../database/migrations"
         }
-      ]
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "RECEIPT_QUEUE",
+            "queue": "matricula-unsch-constancias-prod"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "matricula-unsch-constancias-prod",
+            "max_batch_size": 10,
+            "max_batch_timeout": 3,
+            "max_retries": 4,
+            "retry_delay": 30,
+            "dead_letter_queue": "matricula-unsch-constancias-prod-dlq"
+          }
+        ]
+      },
+      "r2_buckets": [
+        {
+          "binding": "RECEIPT_ARCHIVE",
+          "bucket_name": "matricula-unsch-constancias-prod"
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "* * * * *"
+        ]
+      }
     }
+  },
+  "queues": {
+    "producers": [
+      {
+        "binding": "RECEIPT_QUEUE",
+        "queue": "matricula-unsch-constancias-local"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "matricula-unsch-constancias-local",
+        "max_batch_size": 10,
+        "max_batch_timeout": 3,
+        "max_retries": 4,
+        "retry_delay": 30,
+        "dead_letter_queue": "matricula-unsch-constancias-local-dlq"
+      }
+    ]
+  },
+  "r2_buckets": [
+    {
+      "binding": "RECEIPT_ARCHIVE",
+      "bucket_name": "matricula-unsch-constancias-local"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
   }
 }

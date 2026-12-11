@@ -1,4 +1,5 @@
 import type { D1Database } from '../../db/d1-types.ts';
+import { hasPendingCreditRequirement } from '../../shared.ts';
 import type {
   CourseSeries,
   CourseType,
@@ -228,6 +229,7 @@ interface PlanCourseRow {
   serie: CourseSeries;
   paridad_semestre: SemesterParity;
   creditos: number;
+  creditos_requisito: number;
   tipo: CourseType;
 }
 
@@ -270,6 +272,7 @@ export async function getOfferingsCatalog(
     serie?: number;
     approvedCourseIds?: ReadonlySet<number>;
     approvedCourseGrades?: ReadonlyMap<number, number>;
+    approvedCredits?: number;
     periodoId?: number;
   } = {},
 ): Promise<{ periodo: ActivePeriodRow; courses: OfferingCourse[]; sections: OfferingSection[] }> {
@@ -313,7 +316,7 @@ export async function getOfferingsCatalog(
   const planSql = `SELECT pc.id AS plan_curso_id, c.id AS curso_id, c.codigo,
                           COALESCE(pc.nombre_asignatura, c.nombre) AS nombre,
                           c.horas_teoria, c.horas_practica, c.horas_laboratorio,
-                          pc.ciclo, pc.serie, pc.paridad_semestre, pc.creditos, pc.tipo
+                          pc.ciclo, pc.serie, pc.paridad_semestre, pc.creditos, pc.tipo, pc.creditos_requisito
                    FROM plan_cursos pc
                    JOIN cursos c ON c.id = pc.curso_id
                    WHERE ${whereParts.join(' AND ')}
@@ -407,7 +410,11 @@ export async function getOfferingsCatalog(
 
   for (const pc of planCoursesRes.results) {
     const requisitos = prereqsByPlanCourse.get(pc.plan_curso_id) ?? [];
-    const cumplePrerrequisitos = requisitos.every((req) => req.cumplido !== false);
+    const requisitoCreditos = pc.creditos_requisito > 0
+      ? { minimo: pc.creditos_requisito, aprobados: options.approvedCredits ?? null }
+      : null;
+    const cumplePrerrequisitos = requisitos.every((req) => req.cumplido !== false) &&
+      !hasPendingCreditRequirement(requisitoCreditos);
 
     const rawSections = sectionsByCourse.get(pc.curso_id) ?? [];
     const mappedSections: OfferingSection[] = rawSections.map((s) => ({
@@ -432,6 +439,7 @@ export async function getOfferingsCatalog(
       activa: s.activa === 1,
       horarios: schedulesBySection.get(s.id) ?? [],
       requisitos,
+      requisitoCreditos,
       cumplePrerrequisitos,
     }));
 
@@ -449,6 +457,7 @@ export async function getOfferingsCatalog(
       horasPractica: pc.horas_practica,
       horasLaboratorio: pc.horas_laboratorio,
       requisitos,
+      requisitoCreditos,
       cumplePrerrequisitos,
       secciones: mappedSections,
     });

@@ -112,20 +112,8 @@ const PLAN_MAPPING = {
   39: { escId: 8,  escCod: 'EPEC',  progId: 8,  progCod: 'P-EPEC',      progNom: 'Economía', grado: 'Economista', planId: 8, planCod: '2018-R', anio: 2018, maxSerie: 500, seeded: false },
 };
 
-// Cursos base ya existentes en 0001_seed_unsch.sql (IDs 1..14)
+// Cursos base existentes en 0001_seed_unsch.sql.
 const PRE_EXISTING_COURSES = [
-  { id: 1, codigo: 'IS-301' },
-  { id: 2, codigo: 'IS-302' },
-  { id: 3, codigo: 'IS-303' },
-  { id: 4, codigo: 'IS-341' },
-  { id: 5, codigo: 'IS-401' },
-  { id: 6, codigo: 'IS-402' },
-  { id: 7, codigo: 'IS-403' },
-  { id: 8, codigo: 'IS-404' },
-  { id: 9, codigo: 'IS-405' },
-  { id: 10, codigo: 'IS-406' },
-  { id: 11, codigo: 'IS-407' },
-  { id: 12, codigo: 'IS-408' },
   { id: 13, codigo: 'AD-201' },
   { id: 14, codigo: 'AD-202' },
 ];
@@ -444,6 +432,7 @@ function generate() {
         planDegreeUpdates.push({ planId: meta.planId, creditosGrado: detailed.creditosGrado });
       }
       const planCourseIdByCode = new Map();
+      const namesInPlan = new Map();
 
       for (const item of detailed.items) {
         totalParsedItems++;
@@ -451,6 +440,12 @@ function generate() {
           throw new Error(`Colisión inesperada de código ${item.codigo} dentro del plan detallado #${plan.planNum}`);
         }
         seenInPlan.add(item.codigo);
+        const normalizedName = item.nombre.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+        const previousCode = namesInPlan.get(normalizedName);
+        if (previousCode) {
+          throw new Error(`Asignatura repetida en el plan #${plan.planNum}: ${previousCode} y ${item.codigo} (${item.nombre}).`);
+        }
+        namesInPlan.set(normalizedName, item.codigo);
 
         let reg = courseRegistry.get(item.codigo);
         if (!reg) {
@@ -490,16 +485,16 @@ function generate() {
 
       for (const item of detailed.items) {
         const target = planCourseIdByCode.get(item.codigo);
-        if (!target) continue;
         for (const reqCode of item.prereqCodigos) {
-          const reqEntry = courseRegistry.get(reqCode);
-          if (reqEntry) {
-            planPrereqLinks.push({
-              planCursoId: target.pcId,
-              cursoRequisitoId: reqEntry.id,
-              notaMinima: 11.0,
-            });
+          const reqEntry = planCourseIdByCode.get(reqCode);
+          if (!reqEntry) {
+            throw new Error(`El prerrequisito ${reqCode} de ${item.codigo} no existe en el plan #${plan.planNum}.`);
           }
+          planPrereqLinks.push({
+            planCursoId: target.pcId,
+            cursoRequisitoId: reqEntry.cursoId,
+            notaMinima: 11.0,
+          });
         }
       }
       continue;
@@ -634,7 +629,6 @@ function generate() {
   // Generar secciones activas representativas para el periodo 2025-I (periodo_id = 2)
   // Cubriendo todas las series permitidas (100..serieMaxima) de las 31 escuelas y los 39 planes/especialidades
   const usedCourseInSchool = new Set([
-    '1:4', '1:5', '1:6', '1:7', '1:8', '1:9', '1:10', '1:11', '1:12',
     '2:13', '2:14',
   ]);
   const sections = [];
@@ -651,7 +645,7 @@ function generate() {
 
     for (let sIdx = 0; sIdx < seriesList.length; sIdx++) {
       const serie = seriesList[sIdx];
-      // En EPIS (escId 1), las series 300 y 400 ya tienen secciones completas en 0001_seed_unsch.sql
+      // La semilla de demostración de EPIS carga las secciones de las series 300 y 400.
       if (planMeta.escId === 1 && (serie === 300 || serie === 400)) continue;
       // En especialidades secundarias (planes 32..39), abrir secciones en series de especialidad (300..500)
       if (isSecondarySpecialty && serie < 300) continue;

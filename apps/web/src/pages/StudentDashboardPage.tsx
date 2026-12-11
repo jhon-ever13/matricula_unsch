@@ -201,7 +201,7 @@ export function StudentDashboardPage() {
               </p>
             </div>
             <span className="px-3 py-1 rounded-lg bg-surface-container-low font-label-sm font-bold text-text-main tabular-nums">
-              {profile.aprobadosDetalle.length} cursos aprobados
+              {profile.aprobadosCursoIds.length} cursos · {profile.creditosAprobados} créditos aprobados
             </span>
           </div>
 

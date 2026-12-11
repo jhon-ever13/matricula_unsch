@@ -30,7 +30,13 @@ import {
 } from './modules/auth/auth.service.ts';
 import type { JwtPayload } from './modules/auth/crypto.ts';
 import { verifyJwt } from './modules/auth/crypto.ts';
-import { SelectiveCacheService } from './modules/cache/cache.service.ts';
+import {
+  publicCacheControl,
+  publicCacheUrl,
+  publicOfferingPlan,
+  PUBLIC_CACHE_TTL_MS,
+  SelectiveCacheService,
+} from './modules/cache/cache.service.ts';
 import {
   getActivePeriod,
   getCurrentOrLatestPeriod,
@@ -50,6 +56,7 @@ import {
   saveEnrollmentDraft,
   validateStudentSelection,
 } from './modules/enrollment/enrollment.service.ts';
+import { dispatchReceiptArchive } from './modules/receipts/receipt-archive.service.ts';
 import {
   createPaymentOrder,
   getEnrollmentPaymentStatus,
@@ -60,6 +67,7 @@ import {
   SimulatorPaymentAdapter,
 } from './modules/payments/payments.service.ts';
 import {
+  hasPendingCreditRequirement,
   validateConfirmEnrollmentInput,
   validateCreateCourseInput,
   validateCreateSectionInput,
@@ -69,8 +77,7 @@ import {
   validateUpdateCapacityInput,
 } from './shared.ts';
 
-export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
-  const router = new WebRouter();
+export function createApiApp(sharedCache = new SelectiveCacheService()) {
 
   function extractTokenFromRequest(request: Request): string | null {
     const authHeader = request.headers.get('Authorization');
@@ -113,7 +120,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
     return `unsch_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secureFlag}`;
   }
 
-  function createAppForEnv(env: Env) {
+  function createAppForEnv(env: Env, defer?: (work: Promise<unknown>) => void) {
     const appRouter = new WebRouter();
     const paymentForDisplay = async (estudianteId: number, periodoId?: number) => {
       const payment = await getPaymentForStudent(env.DB, estudianteId, periodoId);
@@ -136,69 +143,38 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       });
     });
 
-    appRouter.get('/api/public/portal', async () => {
-      const cacheKey = 'public:portal';
-      const cached = sharedCache.get(cacheKey);
-      if (cached.hit) {
-        return jsonResponse(
-          { ok: true, data: cached.data },
-          200,
-          {
-            'Cache-Control': 'public, max-age=0, s-maxage=30',
-            'X-Cache-Status': 'HIT',
-          },
-        );
+    const publicData = async (request: Request, load: () => Promise<unknown>) => {
+      const url = publicCacheUrl(request);
+      if (!url) return jsonResponse({ ok: true, data: await load() }, 200, { 'X-Cache-Status': 'BYPASS' });
+
+      const key = url.pathname + url.search;
+      const cached = sharedCache.get(key);
+      const revision = sharedCache.revision;
+      const createdAt = cached.hit ? cached.createdAt : Date.now();
+      const expiresAt = cached.hit ? cached.expiresAt : createdAt + PUBLIC_CACHE_TTL_MS;
+      const data = cached.hit ? cached.data : await load();
+      if (revision !== sharedCache.revision || Date.now() >= expiresAt) {
+        return jsonResponse({ ok: true, data }, 200, { 'X-Cache-Status': 'BYPASS' });
       }
-
-      const portal = await getPortalPublicInfo(env.DB);
-      sharedCache.set(cacheKey, portal);
-      return jsonResponse(
-        { ok: true, data: portal },
-        200,
-        {
-          'Cache-Control': 'public, max-age=0, s-maxage=30',
-          'X-Cache-Status': 'MISS',
-        },
-      );
-    });
-
-    const handlePublicStructure = async () => {
-      const cacheKey = 'public:estructura';
-      const cached = sharedCache.get(cacheKey);
-      if (cached.hit) {
-        return jsonResponse(
-          { ok: true, data: cached.data },
-          200,
-          {
-            'Cache-Control': 'public, max-age=0, s-maxage=30',
-            'X-Cache-Status': 'HIT',
-          },
-        );
-      }
-
-      const facultades = await getInstitutionalStructure(env.DB);
-      sharedCache.set(cacheKey, facultades);
-      return jsonResponse(
-        { ok: true, data: facultades },
-        200,
-        {
-          'Cache-Control': 'public, max-age=0, s-maxage=30',
-          'X-Cache-Status': 'MISS',
-        },
-      );
+      if (!cached.hit) sharedCache.set(key, data, createdAt);
+      return jsonResponse({ ok: true, data }, 200, {
+        'Cache-Control': publicCacheControl(expiresAt),
+        'X-Cache-Status': cached.hit ? 'HIT' : 'MISS',
+        'X-Cache-Layer': cached.hit ? 'MEMORY' : 'ORIGIN',
+        'X-Unsch-Cache-At': String(createdAt),
+      });
     };
 
+    appRouter.get('/api/public/portal', ({ request }) =>
+      publicData(request, () => getPortalPublicInfo(env.DB)));
+
+    const handlePublicStructure = ({ request }: { request: Request }) =>
+      publicData(request, () => getInstitutionalStructure(env.DB));
     appRouter.get('/api/catalog/estructura', handlePublicStructure);
     appRouter.get('/api/public/structure', handlePublicStructure);
 
-    appRouter.get('/api/public/school-codes', async () => {
-      const codes = await getSchoolPrefixCatalog(env.DB);
-      return jsonResponse(
-        { ok: true, data: codes },
-        200,
-        { 'Cache-Control': 'public, max-age=0, s-maxage=60' },
-      );
-    });
+    appRouter.get('/api/public/school-codes', ({ request }) =>
+      publicData(request, () => getSchoolPrefixCatalog(env.DB)));
 
     appRouter.get('/api/academic/student-code/validate', async ({ request }) => {
       const claims = await authenticate(request, env);
@@ -231,45 +207,18 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       return jsonResponse({ ok: true, data: result });
     });
 
-    const handlePublicOfferings = async ({ request }: { request: Request }) => {
-      const url = new URL(request.url);
-      const planIdParam = url.searchParams.get('planId');
-      const planId = planIdParam ? Number(planIdParam) : 1;
-      const cacheKey = `public:offerings:${Number.isInteger(planId) && planId > 0 ? planId : 1}`;
-
-      const cached = sharedCache.get(cacheKey);
-      if (cached.hit) {
-        return jsonResponse(
-          { ok: true, data: cached.data },
-          200,
-          {
-            'Cache-Control': 'public, max-age=0, s-maxage=30',
-            'X-Cache-Status': 'HIT',
-          },
-        );
-      }
-
-      const catalog = await getOfferingsCatalog(env.DB, {
-        planId: Number.isInteger(planId) && planId > 0 ? planId : 1,
+    const handlePublicOfferings = ({ request }: { request: Request }) =>
+      publicData(request, async () => {
+        const catalog = await getOfferingsCatalog(env.DB, { planId: publicOfferingPlan(new URL(request.url)) });
+        return {
+          ...catalog,
+          courses: catalog.courses.map((course) => ({
+            ...course,
+            secciones: course.secciones.filter((section) => section.activa),
+          })),
+          sections: catalog.sections.filter((section) => section.activa),
+        };
       });
-      const publicCatalog = {
-        ...catalog,
-        courses: catalog.courses.map((course) => ({
-          ...course,
-          secciones: course.secciones.filter((section) => section.activa),
-        })),
-        sections: catalog.sections.filter((section) => section.activa),
-      };
-      sharedCache.set(cacheKey, publicCatalog);
-      return jsonResponse(
-        { ok: true, data: publicCatalog },
-        200,
-        {
-          'Cache-Control': 'public, max-age=0, s-maxage=30',
-          'X-Cache-Status': 'MISS',
-        },
-      );
-    };
 
     appRouter.get('/api/catalog/public-offerings', handlePublicOfferings);
     appRouter.get('/api/public/schedules', handlePublicOfferings);
@@ -419,6 +368,8 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
           ...data,
           condicionAcademica: profile.condicionAcademica,
           creditosMinimos: profile.creditosMinimos,
+          creditosAprobados: profile.creditosAprobados,
+          maxElectivosPorPeriodo: profile.maxElectivosPorPeriodo,
           profileIncomplete: !profile.perfilCompleto,
           perfilIncidencias: profile.perfilIncidencias,
           turnBlocked: reasonCode !== null,
@@ -427,13 +378,19 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
                 sections: sections.filter((section) => !approved.has(section.cursoId) && section.cumplePrerrequisitos),
                 ineligibleSections: sections
                   .filter((section) => approved.has(section.cursoId) || !section.cumplePrerrequisitos)
-                  .map((section) => ({
-                    ...section,
-                    motivoBloqueo: approved.has(section.cursoId)
-                      ? 'Curso ya aprobado en Kardex.'
-                      : 'Prerrequisito(s) pendiente(s): ' +
-                        section.requisitos.filter((req) => !req.cumplido).map((req) => req.codigo).join(', '),
-                  })),
+                  .map((section) => {
+                    if (approved.has(section.cursoId)) {
+                      return { ...section, motivoBloqueo: 'Curso ya aprobado en Kardex.' };
+                    }
+                    const reasons: string[] = [];
+                    const pending = section.requisitos.filter((req) => req.cumplido === false).map((req) => req.codigo);
+                    if (pending.length) reasons.push(`Prerrequisito(s) pendiente(s): ${pending.join(', ')}.`);
+                    const credits = section.requisitoCreditos;
+                    if (credits && hasPendingCreditRequirement(credits)) {
+                      reasons.push(`Requiere ${credits.minimo} créditos aprobados. Tienes ${credits.aprobados}.`);
+                    }
+                    return { ...section, motivoBloqueo: reasons.join(' ') };
+                  }),
               }
             : { sections, courses }),
         },
@@ -634,10 +591,15 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
         idempotencyKey: parsed.data.idempotencyKey,
         clientIp,
         requestId,
+        archiveReceipt: Boolean(env.RECEIPT_QUEUE && env.RECEIPT_ARCHIVE),
       });
 
       if (!result.ok) {
         return errorResponse(result.status, result.code, result.message, result.details);
+      }
+
+      if (!result.idempotentReplay && defer && env.RECEIPT_QUEUE && env.RECEIPT_ARCHIVE) {
+        defer(dispatchReceiptArchive(env, result.receipt.matriculaId));
       }
 
       return jsonResponse(
@@ -1081,7 +1043,14 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       }
       const url = new URL(request.url);
       const pId = url.searchParams.get('periodoId');
-      const windows = await listWindowsAdmin(env.DB, pId ? Number(pId) : null);
+      const periodId = pId === null ? undefined : Number(pId);
+      if (periodId !== undefined && (!Number.isSafeInteger(periodId) || periodId <= 0)) {
+        return errorResponse(400, 'ID_INVALIDO', 'ID de periodo inválido.');
+      }
+      const windows = await listWindowsAdmin(env.DB, periodId);
+      if (!windows) {
+        return errorResponse(404, 'PERIODO_NO_ENCONTRADO', 'Periodo académico no encontrado.');
+      }
       return jsonResponse({ ok: true, windows });
     });
 
@@ -1100,14 +1069,24 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
       if (!['REGULAR', 'INGRESANTE'].includes(cohorte)) {
         return errorResponse(400, 'COHORTE_INVALIDA', 'Cohorte permitida: REGULAR o INGRESANTE.');
       }
+      const rawPeriod = raw?.periodoId;
+      const periodId = rawPeriod === undefined ? undefined
+        : typeof rawPeriod === 'number' || typeof rawPeriod === 'string' ? Number(rawPeriod) : NaN;
+      if (periodId !== undefined && (!Number.isSafeInteger(periodId) || periodId <= 0)) {
+        return errorResponse(400, 'ID_INVALIDO', 'ID de periodo inválido.');
+      }
+      const enabled = raw?.habilitadaOti;
+      if (enabled !== undefined && typeof enabled !== 'boolean') {
+        return errorResponse(400, 'VENTANA_ESTADO_INVALIDO', 'Indica si el turno queda habilitado.');
+      }
       const res = await upsertWindowAdmin(env.DB, {
         usuarioId: claims.sub,
-        periodoId: raw?.periodoId ? Number(raw.periodoId) : undefined,
+        periodoId: periodId,
         condicionAcademica: cond as 'REGULAR' | 'TERCIO_SUPERIOR' | 'OBSERVADO',
         cohorte: cohorte as 'REGULAR' | 'INGRESANTE',
         inicioIso: String(raw?.inicioIso ?? ''),
         cierreIso: String(raw?.cierreIso ?? ''),
-        habilitadaOti: Boolean(raw?.habilitadaOti ?? true),
+        habilitadaOti: enabled ?? true,
         clientIp,
       });
       if (!res.ok) {
@@ -1189,9 +1168,8 @@ export function createApiApp(sharedCache = new SelectiveCacheService(30_000)) {
 
   return {
     cache: sharedCache,
-    router,
-    async handleRequest(request: Request, env: Env, clientIp = '127.0.0.1'): Promise<Response> {
-      const appRouter = createAppForEnv(env);
+    async handleRequest(request: Request, env: Env, clientIp = '127.0.0.1', defer?: (work: Promise<unknown>) => void): Promise<Response> {
+      const appRouter = createAppForEnv(env, defer);
       return appRouter.dispatch(request, clientIp);
     },
   };
