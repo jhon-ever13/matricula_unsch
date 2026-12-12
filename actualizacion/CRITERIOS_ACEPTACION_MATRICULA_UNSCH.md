@@ -167,7 +167,7 @@ Y muestra las secciones del curso afectado que tienen disponibilidad consultada 
 
 **Cuando** Se publica el bloque y los titulares consultan durante su turno.
 
-**Entonces** El ingresante ve seis cursos de primer ciclo y ningún electivo. En series superiores se muestran los obligatorios y hasta dos electivos configurados para cada serie y malla, filtrados por paridad. Una cohorte ingresante de semestre par requiere publicación expresa. El máximo de dos acota la oferta publicada.
+**Entonces** El ingresante ve los obligatorios de primer ciclo de su plan. Ingeniería de Sistemas 2018-R tiene seis y Psicología 2026 tiene cinco. En series superiores se muestran los obligatorios y hasta dos electivos configurados para cada serie y malla, filtrados por paridad. Una cohorte ingresante de semestre par requiere publicación expresa. El máximo de dos acota la oferta publicada.
 
 **Trazabilidad** · RF-03, RF-04, RF-05 · CU-02, CU-07
 
@@ -276,7 +276,7 @@ Conservamos OTI-01 a OTI-09 como referencia para las verificaciones del flujo de
 | OTI-01 | Alumno autenticado con turno aún cerrado o periodo sin habilitar | Cursos vacíos en pantalla y API. Una confirmación directa nueva se rechaza. |
 | OTI-02 | OTI habilita el periodo y se alcanza exactamente la hora de inicio | Oferta visible únicamente para el grupo habilitado. A la hora exacta de cierre se bloquean intentos nuevos. |
 | OTI-03 | La malla contiene cursos de ciclos pares e impares | En `2026-2` aparecen los pares que corresponden a la oferta. En un periodo impar aparecen los impares. |
-| OTI-04 | Ingresante con su bloque configurado y publicado | Se muestran únicamente sus seis cursos de primer ciclo. Sin publicación de la cohorte, la lista permanece vacía. |
+| OTI-04 | Ingresante con su bloque configurado y publicado | Se muestran únicamente los obligatorios de primer ciclo de su plan. Sin publicación de la cohorte, la lista permanece vacía. |
 | OTI-05 | Curso con prerrequisito pendiente y otro sin prerrequisito | Se identifica el motivo del bloqueo. El otro se puede seleccionar si cumple las demás reglas. La API rechaza el curso bloqueado incluso si recibe su sección directamente. |
 | OTI-06 | Selección del alumno general o invicto acreditado | General acepta 22 y rechaza más de 22. Invicto con política vigente acepta 26 y rechaza más de 26. |
 | OTI-07 | Se agregan y retiran dos secciones | El resumen y la grilla reflejan exactamente la selección actual. Con cero cursos no se puede confirmar. |

@@ -22,15 +22,13 @@
     }
   ],
   "vars": {
-    "IZIPAY_MODE": "SIMULATOR",
-    "IZIPAY_MERCHANT_CODE": "4001834"
+    "IZIPAY_MODE": "SIMULATOR"
   },
   "env": {
     "staging": {
       "name": "matricula-unsch-staging",
       "vars": {
-        "IZIPAY_MODE": "IZIPAY_SANDBOX",
-        "IZIPAY_MERCHANT_CODE": "4001834"
+        "IZIPAY_MODE": "IZIPAY_SANDBOX"
       },
       "d1_databases": [
         {
@@ -73,8 +71,7 @@
     "production": {
       "name": "matricula-unsch-prod",
       "vars": {
-        "IZIPAY_MODE": "IZIPAY_SANDBOX",
-        "IZIPAY_MERCHANT_CODE": "4001834"
+        "IZIPAY_MODE": "IZIPAY_SANDBOX"
       },
       "d1_databases": [
         {

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/client.ts';
 import { UnschShield } from '../components/InstitutionalLayout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import type { PublicPortalInfo } from '../shared.ts';
 
 interface QuickModule {
   name: string;
@@ -12,7 +13,7 @@ interface QuickModule {
 }
 
 const QUICK_MODULES: QuickModule[] = [
-  { name: 'Matrícula 2025-I', icon: 'assignment_turned_in', featured: true, route: '/matricula' },
+  { name: 'Matrícula', icon: 'assignment_turned_in', featured: true, route: '/matricula' },
   { name: 'Mi Ficha', icon: 'badge', route: '/estudiante' },
   { name: 'Pagos', icon: 'payments', route: '/pagos' },
   { name: 'Constancia', icon: 'verified', route: '/constancia' },
@@ -20,34 +21,32 @@ const QUICK_MODULES: QuickModule[] = [
   { name: 'Aula Virtual', icon: 'laptop_chromebook' },
 ];
 
-const DEMO_ACCOUNTS = [
-  { label: 'Regular (27)', user: '27220452', badge: '22 cr.', icon: 'school' },
-  { label: 'Tercio Sup.', user: '27200108', badge: '26 cr.', icon: 'workspace_premium' },
-  { label: 'Pago Pend.', user: '27220890', badge: 'Simular', icon: 'payments' },
-  { label: 'Admin OTI', user: 'admin.oti', badge: 'OTI', icon: 'admin_panel_settings' },
-];
+const conditions = { REGULAR: 'Regular', TERCIO_SUPERIOR: 'Tercio superior', OBSERVADO: 'Observado' };
+const limaDateTime = new Intl.DateTimeFormat('es-PE', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima', hourCycle: 'h23',
+});
 
 export function PortalLoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
 
-  const [identifier, setIdentifier] = useState('27220452');
-  const [password, setPassword] = useState('Unsch2025!');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-  const [portalStats, setPortalStats] = useState<{
-    totalCursos: number;
-    totalSecciones: number;
-    vacantesDisponibles: number;
-  } | null>(null);
+  const [portal, setPortal] = useState<PublicPortalInfo | null>(null);
+  const [portalError, setPortalError] = useState(false);
+  const period = portal?.periodo;
+  const periodStatus = period?.estado === 'ACTIVO' ? 'Periodo activo' : period?.estado === 'CERRADO' ? 'Periodo cerrado'
+    : period ? 'Periodo en preparación' : 'Sin periodo publicado';
 
   useEffect(() => {
     apiClient
       .getPortalPublic()
-      .then((res) => setPortalStats(res.data.estadisticas))
-      .catch(() => undefined);
+      .then((res) => setPortal(res.data))
+      .catch(() => setPortalError(true));
   }, []);
 
   const executeLogin = async (id: string, pass: string) => {
@@ -82,24 +81,22 @@ export function PortalLoginPage() {
           <div className="flex flex-col gap-1.5">
             <div className="inline-flex items-center gap-2 self-start px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-secondary-fixed">
               <span className="w-2 h-2 rounded-full bg-secondary-container animate-pulse" />
-              <span>Semestre 2025-I • Fase Regular</span>
+              <span>{period ? `Semestre ${period.codigo} · ${period.fase}` : 'Demostración académica'}</span>
             </div>
             <h1 className="text-2xl lg:text-3xl font-bold tracking-tight">
               Portal de Matrícula y Servicios Académicos
             </h1>
           </div>
 
-          <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 self-start md:self-center">
+          {period?.estado === 'ACTIVO' && portal && <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 self-start md:self-center">
             <span className="material-symbols-outlined text-secondary-fixed text-[24px]">verified</span>
             <div className="flex flex-col leading-tight">
-              <span className="text-xs font-bold text-white">Sistema Operativo</span>
+              <span className="text-xs font-bold text-white">Oferta académica</span>
               <span className="text-[11px] text-white/80 tabular-nums">
-                {portalStats
-                  ? `${portalStats.totalSecciones} secciones • ${portalStats.vacantesDisponibles} cupos`
-                  : 'UNSCH • Ayacucho'}
+                {portal.estadisticas.totalSecciones} secciones · {portal.estadisticas.vacantesDisponibles} cupos
               </span>
             </div>
-          </div>
+          </div>}
         </div>
       </section>
 
@@ -165,7 +162,7 @@ export function PortalLoginPage() {
                         value={identifier}
                         onChange={(e) => setIdentifier(e.target.value)}
                         required
-                        placeholder="Ej. 27220452"
+                        autoComplete="username"
                         className="w-full h-10 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container"
                       />
                     </div>
@@ -176,7 +173,6 @@ export function PortalLoginPage() {
                       <label className="text-xs text-on-surface font-semibold" htmlFor="unsch-pass">
                         Contraseña
                       </label>
-                      <span className="text-[11px] text-text-muted">Demo: Unsch2025!</span>
                     </div>
                     <div className="relative flex items-center">
                       <span className="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">
@@ -188,6 +184,7 @@ export function PortalLoginPage() {
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         required
+                        autoComplete="current-password"
                         placeholder="••••••••"
                         className="w-full h-10 pl-9 pr-9 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container"
                       />
@@ -213,35 +210,7 @@ export function PortalLoginPage() {
                     <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                   </button>
 
-                  <div className="pt-3 border-t border-surface-border">
-                    <div className="text-[11px] text-text-muted font-bold uppercase tracking-wider mb-2">
-                      Acceso rápido demo
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {DEMO_ACCOUNTS.map((acc) => (
-                        <button
-                          key={acc.user}
-                          type="button"
-                          onClick={() => {
-                            setIdentifier(acc.user);
-                            setPassword('Unsch2025!');
-                            void executeLogin(acc.user, 'Unsch2025!');
-                          }}
-                          className="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg bg-surface-container-low hover:bg-primary-container hover:text-white border border-surface-border text-left transition-colors group"
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="material-symbols-outlined text-[16px] text-primary group-hover:text-secondary-fixed">
-                              {acc.icon}
-                            </span>
-                            <span className="text-xs font-semibold truncate">{acc.label}</span>
-                          </div>
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 text-primary group-hover:bg-white/20 group-hover:text-white">
-                            {acc.badge}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <p className="text-xs text-text-muted">Demostración académica. Usa una cuenta de prueba.</p>
                 </form>
               )}
             </div>
@@ -256,13 +225,13 @@ export function PortalLoginPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-base font-bold">Matrícula en Línea 2025-I</span>
+                    <span className="text-base font-bold">Matrícula en línea{period ? ` · ${period.codigo}` : ''}</span>
                     <span className="px-2 py-0.5 rounded-full text-[10px] bg-secondary-container text-on-secondary-container font-bold">
-                      ACTIVO
+                      {portalError ? 'Periodo no disponible' : portal ? periodStatus : 'Consultando periodo…'}
                     </span>
                   </div>
                   <span className="text-xs text-white/80">
-                    Selección de cursos, horario sin cruces y constancia oficial.
+                    Selección de cursos, horario y constancia de demostración.
                   </span>
                 </div>
               </div>
@@ -329,36 +298,31 @@ export function PortalLoginPage() {
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-sm font-bold text-text-main flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[18px] text-primary">calendar_month</span>
-                  Turnos 2025-I
+                  Turnos de matrícula{period ? ` · ${period.codigo}` : ''}
                 </h2>
-                <span className="text-[11px] font-semibold text-text-muted">Horario: 08:00 – 23:59 h</span>
+                <span className="text-[11px] font-semibold text-text-muted">Hora de Lima</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="p-3 rounded-lg bg-surface-container-low border border-surface-border">
-                  <div className="flex items-center justify-between text-[10px] font-bold mb-1">
-                    <span className="text-secondary">EXCELENCIA</span>
-                    <span className="text-state-success">Finalizado</span>
-                  </div>
-                  <div className="text-xs font-bold text-text-main">17 – 18 Marzo</div>
-                  <div className="text-[11px] text-text-muted">Hasta 26 créditos</div>
-                </div>
-                <div className="p-3 rounded-lg bg-primary/5 border border-primary/30">
-                  <div className="flex items-center justify-between text-[10px] font-bold mb-1">
-                    <span className="text-primary">REGULARES</span>
-                    <span className="text-primary">● En curso</span>
-                  </div>
-                  <div className="text-xs font-bold text-primary">19 – 22 Marzo</div>
-                  <div className="text-[11px] text-text-muted">Hasta 22 créditos</div>
-                </div>
-                <div className="p-3 rounded-lg bg-surface-container-low border border-surface-border">
-                  <div className="flex items-center justify-between text-[10px] font-bold mb-1">
-                    <span className="text-text-muted">RECTIFICACIÓN</span>
-                    <span className="text-text-muted">Próximo</span>
-                  </div>
-                  <div className="text-xs font-bold text-text-main">24 – 26 Marzo</div>
-                  <div className="text-[11px] text-text-muted">Casos especiales</div>
-                </div>
-              </div>
+              {portal?.turnos.length ? (
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {portal.turnos.map((turn) => (
+                    <li key={turn.id} className="rounded-lg border border-surface-border bg-surface-container-low p-3">
+                      <h3 className="text-sm font-bold text-text-main">
+                        {turn.cohorte === 'INGRESANTE' ? 'Ingresantes' : 'Regulares'} · {conditions[turn.condicionAcademica]}
+                      </h3>
+                      <p className="mt-1 text-xs text-text-muted">
+                        Inicio <time dateTime={turn.inicioIso}>{limaDateTime.format(new Date(turn.inicioIso))}</time>
+                      </p>
+                      <p className="text-xs text-text-muted">
+                        Cierre <time dateTime={turn.cierreIso}>{limaDateTime.format(new Date(turn.cierreIso))}</time>
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-text-muted" role="status">
+                  {portalError ? 'No se pudo consultar el cronograma.' : portal ? 'Todavía no hay turnos publicados.' : 'Cargando cronograma…'}
+                </p>
+              )}
             </div>
 
             <div

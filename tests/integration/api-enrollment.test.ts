@@ -17,7 +17,7 @@ function setupTestContext(options: {
   even?: boolean;
   paymentMode?: string;
   getEdgeCache?: Parameters<typeof createWorkerHandler>[0];
-  bindings?: Pick<Env, 'RECEIPT_QUEUE' | 'RECEIPT_ARCHIVE'>;
+  bindings?: Pick<Env, 'RECEIPT_QUEUE' | 'RECEIPT_ARCHIVE' | 'IZIPAY_MERCHANT_CODE' | 'IZIPAY_API_KEY' | 'IZIPAY_PUBLIC_KEY'>;
 } = {}) {
   resetSqliteDatabase(TEST_DB_PATH);
   const adapter = new D1SqliteAdapter(TEST_DB_PATH);
@@ -45,6 +45,7 @@ function setupTestContext(options: {
       body?: unknown;
       headers?: Record<string, string>;
       defer?: (work: Promise<unknown>) => void;
+      https?: boolean;
     } = {},
   ) {
     const headers = new Headers(options.headers);
@@ -54,7 +55,7 @@ function setupTestContext(options: {
     if (options.token) {
       headers.set('Authorization', `Bearer ${options.token}`);
     }
-    const req = new Request(`http://localhost${path}`, {
+    const req = new Request(`${options.https ? 'https' : 'http'}://localhost${path}`, {
       method: options.method ?? 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -615,6 +616,10 @@ test('OTI puede programar y editar un turno en Lima con auditoría y sin afectar
       (item: { cohorte: string; condicionAcademica: string }) =>
         item.cohorte === 'REGULAR' && item.condicionAcademica === 'REGULAR',
     );
+    const portal = () => apiRequest('/api/public/portal');
+    const before = await portal();
+    assert.equal(before.status, 200);
+    assert.equal((await portal()).headers.get('X-Cache-Status'), 'HIT');
     assert.equal((await save(window, regular)).status, 403);
     assert.equal((await apiRequest('/api/admin/windows?periodoId=2', { token: regular })).status, 403);
     assert.equal((await save({ ...window, periodoId: 9999 })).status, 404);
@@ -631,12 +636,22 @@ test('OTI puede programar y editar un turno en Lima con auditoría y sin afectar
     assert.equal(scheduled.inicioIso, window.inicioIso);
     assert.equal(scheduled.cierreIso, window.cierreIso);
     assert.equal(scheduled.estado, 'PROGRAMADO');
+    const after = await portal();
+    assert.notEqual(after.headers.get('X-Cache-Status'), 'HIT');
+    assert.deepEqual(after.json.data.turnos.find((item: { id: number }) => item.id === scheduled.id), {
+      id: scheduled.id,
+      condicionAcademica: 'REGULAR',
+      cohorte: 'REGULAR',
+      inicioIso: window.inicioIso,
+      cierreIso: window.cierreIso,
+    });
     assert.equal((await apiRequest('/api/academic/my-turn', { token: regular })).json.turn.estadoTurno, 'PREVIO');
     assert.deepEqual((await apiRequest('/api/offerings', { token: regular })).json.data.sections, []);
     assert.equal((await apiRequest('/api/academic/my-turn', { token: tercio })).json.turn.estadoTurno, 'ABIERTO');
 
     assert.equal((await save({ ...window, habilitadaOti: false })).status, 200);
     assert.equal((await selected()).estado, 'DESHABILITADO');
+    assert.ok((await portal()).json.data.turnos.every((item: { id: number }) => item.id !== scheduled.id));
     const audits = await adapter.prepare(`SELECT detalle_json FROM auditoria
       WHERE accion = 'CONFIGURAR_VENTANA_MATRICULA' AND entidad_id = '2:REGULAR:REGULAR' ORDER BY id`).all<{ detalle_json: string }>();
     assert.deepEqual(audits.results.map((item) => JSON.parse(item.detalle_json).habilitadaOti), [true, false]);
@@ -646,6 +661,15 @@ test('OTI puede programar y editar un turno en Lima con auditoría y sin afectar
       BEGIN SELECT RAISE(ABORT, 'FALLO_AUDITORIA_PRUEBA'); END;`);
     assert.equal((await save(window)).status, 500);
     assert.equal((await selected()).estado, 'DESHABILITADO');
+    const closed = await apiRequest('/api/admin/periods/2/status', { token: admin, method: 'PATCH', body: { estado: 'CERRADO' } });
+    assert.equal(closed.status, 200);
+    const afterClose = await portal();
+    assert.equal(afterClose.status, 200);
+    assert.equal(afterClose.json.data.periodo.estado, 'CERRADO');
+    assert.deepEqual(afterClose.json.data.turnos, []);
+    const schedules = await apiRequest('/api/public/schedules');
+    assert.equal(schedules.status, 200);
+    assert.deepEqual(schedules.json.data.sections, []);
   } finally {
     cleanup();
   }
@@ -691,6 +715,75 @@ test('Integracion: carrera de ultima vacante (25 estudiantes compitiendo por 5 c
       .prepare('SELECT COUNT(*) AS total FROM detalle_matricula WHERE seccion_id = 12')
       .first<{ total: number }>();
     assert.equal(detailCount?.total, 5);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Catálogo curricular de las 31 escuelas: serie, paridad, sigla de la fuente y asignaturas sin semestre', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const coverage = await adapter.prepare(`
+      SELECT COUNT(DISTINCT pe.id) AS planes, COUNT(DISTINCT e.id) AS escuelas,
+             SUM(CASE WHEN pc.ubicacion_confirmada = 1 AND (
+               pc.serie <> ((pc.ciclo + 1) / 2) * 100 OR pc.serie > e.serie_maxima OR
+               pc.paridad_semestre <> CASE WHEN pc.ciclo % 2 = 0 THEN 'PAR' ELSE 'IMPAR' END
+             ) THEN 1 ELSE 0 END) AS incoherentes
+      FROM plan_cursos pc JOIN planes_estudio pe ON pe.id = pc.plan_id
+      JOIN programas p ON p.id = pe.programa_id JOIN escuelas e ON e.id = p.escuela_id
+    `).first<{ planes: number; escuelas: number; incoherentes: number }>();
+    assert.deepEqual(coverage, { planes: 39, escuelas: 31, incoherentes: 0 });
+    const admin = await loginAs('admin.oti');
+    const getCourse = async (planId: number, code: string) => {
+      const response = await apiRequest(`/api/admin/overview?planId=${planId}`, { token: admin });
+      assert.equal(response.status, 200);
+      const course = response.json.data.cursos.find((item: { codigo: string }) => item.codigo === code);
+      assert.ok(course, `Falta ${code} en el plan ${planId}`);
+      return course;
+    };
+
+    const agronomy = await getCourse(9, 'PV-841');
+    assert.deepEqual([agronomy.serie, agronomy.ciclo, agronomy.paridadSemestre], [500, 9, 'IMPAR']);
+    const veterinary = await getCourse(11, 'MV-691');
+    assert.deepEqual([veterinary.serie, veterinary.ciclo, veterinary.paridadSemestre], [600, 11, 'IMPAR']);
+    const psychology = await getCourse(22, 'PS-862');
+    assert.deepEqual([psychology.serie, psychology.ciclo, psychology.paridadSemestre], [400, 8, 'PAR']);
+    assert.equal((await getCourse(22, 'PS-561*')).nombre, 'Ética y Deontología');
+    assert.equal((await getCourse(24, 'AQ-281')).nombre, 'Prehistoria I');
+    assert.equal((await getCourse(32, 'AQ-281')).nombre, 'Arqueología Peruana I');
+
+    const pending = await getCourse(26, 'S/S');
+    assert.equal(pending.ubicacionConfirmada, false);
+    assert.deepEqual([pending.serie, pending.ciclo, pending.paridadSemestre], [null, null, null]);
+    const publicCatalog = await apiRequest('/api/public/schedules?planId=26');
+    assert.equal(publicCatalog.status, 200);
+    assert.ok(publicCatalog.json.data.courses.every((item: { cursoId: number }) => item.cursoId !== pending.id));
+    const manualSection = await apiRequest('/api/admin/sections', {
+      method: 'POST', token: admin,
+      body: {
+        cursoId: pending.id, escuelaId: 26, codigoSeccion: 'A', docente: 'Docente', aula: 'Aula',
+        capacidadMaxima: 30, horarios: [{ diaSemana: 'LUNES', horaInicio: '08:00', horaFin: '10:00', tipoSesion: 'TEORIA' }],
+      },
+    });
+    assert.equal(manualSection.json.code, 'CURSO_FUERA_DE_MALLA');
+    await assert.rejects(
+      adapter.prepare("UPDATE plan_cursos SET paridad_semestre = 'PAR' WHERE plan_id = 9 AND curso_id = ?").bind(agronomy.id).run(),
+      /UBICACION_CURRICULAR_INVALIDA/,
+    );
+    const invalidCourse = await apiRequest('/api/admin/courses', {
+      method: 'POST', token: admin,
+      body: { planId: 9, codigo: 'AG-TEST', nombre: 'Validación de catálogo', creditos: 3, serie: 400, ciclo: 7, paridadSemestre: 'PAR' },
+    });
+    assert.equal(invalidCourse.status, 400);
+    assert.match(invalidCourse.json.message, /ciclo no coincide/i);
+
+    const intake = { periodoId: 2, escuelaId: 22, planId: 22, series: [100], cohorte: 'INGRESANTE' };
+    const prepared = await apiRequest('/api/admin/offer-blocks/prepare', { method: 'POST', token: admin, body: intake });
+    assert.equal(prepared.status, 201);
+    assert.equal(prepared.json.data.cursosPreparados, 5);
+    const published = await apiRequest('/api/admin/offer-blocks/publish', { method: 'POST', token: admin, body: intake });
+    assert.equal(published.status, 200);
+    assert.equal(published.json.data.totalSeccionesPublicadas, 10);
   } finally {
     cleanup();
   }
@@ -1105,12 +1198,91 @@ test('Integracion: flujo Izipay Sandbox (orden, firma HMAC, rechazo, incierto, a
     // 8. Notificacion duplicada conserva estado APROBADO valido
     const dup = await apiRequest('/api/payments/izipay/result', {
       method: 'POST',
-      body: await signResult('DECLINED', order.monto, 'TXN-DUP-002'),
+      body: await signResult('00', order.monto, 'TXN-OK-001'),
     });
     assert.equal(dup.status, 200);
     assert.equal(dup.json.duplicate, true);
     assert.equal(dup.json.order.estado, 'APROBADO');
     assert.equal(dup.json.payment.estado, 'APROBADO');
+  } finally {
+    cleanup();
+  }
+});
+
+test('Checkout Sandbox: reserva la orden, solicita el token y aprueba solo la transacción firmada correspondiente', async (t) => {
+  const merchantCode = '4009999';
+  const apiKey = 'api-key-solo-prueba';
+  const keyRSA = 'rsa-solo-prueba';
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext({
+    paymentMode: 'IZIPAY_SANDBOX',
+    bindings: { IZIPAY_MERCHANT_CODE: merchantCode, IZIPAY_API_KEY: apiKey, IZIPAY_PUBLIC_KEY: keyRSA },
+  });
+  const calls: Array<{ url: string; transactionId: string | null; body: Record<string, string> }> = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push({
+      url, transactionId: new Headers(init.headers).get('transactionId'),
+      body: JSON.parse(String(init.body)),
+    });
+    return calls.length === 1 ? new Response(null, { status: 502 }) :
+      Response.json({ code: '00', response: { token: 'token-sandbox-sintetico' } });
+  });
+  try {
+    const student = await loginAs('27220452');
+    const admin = await loginAs('admin.oti');
+    const checkoutPath = '/api/payments/izipay/checkout';
+    const start = (token?: string) => apiRequest(checkoutPath, {
+      method: 'POST', token, https: true, body: { amount: 0.01 },
+    });
+    assert.equal((await start()).status, 401);
+    assert.equal((await start(admin)).status, 403);
+    assert.equal(calls.length, 0);
+    const me = () => apiRequest('/api/payments/my-status', { token: student });
+    assert.equal((await me()).json.payment.izipayDisponible, true);
+
+    await adapter.exec(`INSERT INTO ordenes_pago
+      (order_number, estudiante_id, periodo_id, monto, moneda, ambiente, comercio_id)
+      VALUES ('ORD-LEGACY-CHECKOUT-2025-I', 1, 2, 120.00, 'PEN', 'IZIPAY_SANDBOX', '4001834')`);
+    const failed = await start(student);
+    assert.equal(failed.status, 502);
+    assert.equal((await me()).json.payment.checkoutEnProceso, false);
+
+    const contenders = await Promise.all([start(student), start(student)]);
+    const started = contenders.find((response) => response.status === 201);
+    assert.ok(started);
+    assert.equal(contenders.find((response) => response.status === 409)?.json.code, 'PAGO_EN_PROCESO');
+    assert.equal(calls.length, 2);
+    const call = calls[1]!;
+    const checkout = started.json.checkout;
+    assert.equal(call.url, 'https://sandbox-api-pw.izipay.pe/security/v1/Token/Generate');
+    assert.equal(checkout.config.transactionId, call.transactionId);
+    assert.match(checkout.config.order.dateTimeTransaction, /^\d{16}$/);
+    assert.match(checkout.config.order.orderNumber, /^[A-Z0-9]{5,15}$/);
+    assert.deepEqual(call.body, {
+      requestSource: 'ECOMMERCE', merchantCode, orderNumber: checkout.config.order.orderNumber, publicKey: apiKey, amount: '120.00',
+    });
+    assert.equal(checkout.authorization, 'token-sandbox-sintetico');
+    assert.equal(checkout.keyRSA, keyRSA);
+    assert.equal(checkout.config.urlIPN, 'https://localhost/api/payments/izipay/result');
+    assert.ok(!JSON.stringify(started.json).includes(apiKey));
+    assert.ok(!JSON.stringify(started.json).includes(TEST_IZIPAY_HASH_KEY));
+    assert.equal((await me()).json.payment.estado, 'PENDIENTE');
+    assert.equal((await me()).json.payment.checkoutEnProceso, true);
+
+    const notify = async (code: string, transactionId: string) => {
+      const payloadHttp = JSON.stringify({
+        code, transactionId,
+        response: { merchant: { merchantCode }, order: [{ orderNumber: call.body.orderNumber, amount: '120.00', currency: 'PEN' }] },
+      });
+      const signature = Buffer.from(await computeHmacSha256Hex(payloadHttp, TEST_IZIPAY_HASH_KEY), 'hex').toString('base64');
+      return apiRequest('/api/payments/izipay/result', { method: 'POST', body: { payloadHttp, signature } });
+    };
+    assert.equal((await notify('00', 'otra-transaccion')).json.code, 'TRANSACCION_INCONSISTENTE');
+    assert.equal((await notify('021', checkout.config.transactionId)).json.order.estado, 'PENDIENTE');
+    assert.equal((await start(student)).json.code, 'PAGO_EN_PROCESO');
+    assert.equal((await notify('00', checkout.config.transactionId)).json.order.estado, 'APROBADO');
+    assert.equal((await notify('00', checkout.config.transactionId)).json.duplicate, true);
+    assert.equal((await me()).json.payment.estado, 'APROBADO');
+    assert.equal((await start(student)).json.code, 'PAGO_YA_APROBADO');
   } finally {
     cleanup();
   }

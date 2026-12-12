@@ -177,93 +177,49 @@ function parseCredits(rawCredits) {
   return Math.round(parsed);
 }
 
-function inferCoursePlacement(blockHeader, rawName, normCode, maxSerie) {
-  const headerSerieMatch = blockHeader.match(/([1-7]00)/);
-  if (headerSerieMatch && !blockHeader.toLowerCase().includes('electiv')) {
-    const serie = Math.min(Number(headerSerieMatch[1]), maxSerie);
-    const paridad = /\b(par|-II)\b/i.test(blockHeader) ? 'PAR' : 'IMPAR';
-    const isElectivo = /\belectiv[oa]\b/i.test(rawName);
-    return {
-      serie,
-      paridad,
-      ciclo: seriesToCycle(serie, paridad),
-      tipo: isElectivo ? 'ELECTIVO' : 'OBLIGATORIO',
-    };
+function readParity(label) {
+  const value = label.toUpperCase();
+  return value === 'II' || value === 'PAR' ? 'PAR' : 'IMPAR';
+}
+
+function readSeriesBlock(label) {
+  const match = label.match(/^(?:Serie|Semestre)\s+([1-7]00)[\s-]+(Impar|Par|II?)\b/i);
+  return match ? { serie: Number(match[1]), paridad: readParity(match[2]) } : null;
+}
+
+const romanCycles = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV'];
+
+function inferCoursePlacement(blockHeader, rawName, normCode, maxSerie, electiveSlots) {
+  const block = readSeriesBlock(blockHeader);
+  const elective = /\belectiv[oa]s?\b/i.test(blockHeader) || Boolean(block && /\belectiv[oa]\b/i.test(rawName));
+  const tipo = elective ? 'ELECTIVO' : 'OBLIGATORIO';
+  const explicit = rawName.match(/\(([1-7]00)[\s-]+(Impar|Par|II?)\)\s*$/i);
+  const roman = rawName.match(/\((?:[^()]*?[-–]\s*)?([IVX]+)\)\s*$/i);
+  const cycle = roman ? romanCycles.indexOf(roman[1].toUpperCase()) + 1 : 0;
+  const parityLabel = rawName.match(/\((Impar|Par)\)\s*$/i);
+  const digits = normCode.match(/(\d{3})[A-Z*]?$/)?.[1];
+  const codeSeries = digits && /^[1-7]/.test(digits) ? Number(digits[0]) * 100 : null;
+  const codeParity = digits ? (Number(digits[2]) % 2 === 0 ? 'PAR' : 'IMPAR') : null;
+  const declaredSeries = blockHeader.match(/\ben serie\s+([1-7]00)\b/i);
+  const matchingSlots = elective ? electiveSlots.filter((slot) => slot.paridad === codeParity) : [];
+  const uniqueSlot = matchingSlots.length === 1 ? matchingSlots[0] : matchingSlots.find((slot) => slot.serie === codeSeries);
+
+  let known = block;
+  if (!known && explicit) known = { serie: Number(explicit[1]), paridad: readParity(explicit[2]) };
+  if (!known && cycle) known = { serie: Math.ceil(cycle / 2) * 100, paridad: cycle % 2 === 0 ? 'PAR' : 'IMPAR' };
+  if (!known && parityLabel && codeSeries) known = { serie: codeSeries, paridad: readParity(parityLabel[1]) };
+  if (!known && declaredSeries && codeParity) known = { serie: Number(declaredSeries[1]), paridad: codeParity };
+  if (!known && elective && digits?.startsWith('8') && uniqueSlot) known = uniqueSlot;
+  if (known && known.serie > maxSerie) {
+    throw new Error(`La serie ${known.serie} de ${normCode} supera la serie máxima del plan (${maxSerie}).`);
   }
 
-  // Bloque de Electivos o Extracurriculares / Prácticas / Idiomas
-  const isElectiveBlock = blockHeader.toLowerCase().includes('electiv') || blockHeader.toLowerCase().includes('se elige');
-  const tipo = isElectiveBlock ? 'ELECTIVO' : 'OBLIGATORIO';
-
-  // Buscar pista explícita en el nombre del curso, por ej. (400-I), (500-II), (400 Par), (500 Impar), (VII), (Impar)
-  let serie = null;
-  let paridad = null;
-
-  const explicitSerieParidad = rawName.match(/\(([1-7]00)\s*[-\s]?(I|II|Impar|Par)\)/i);
-  if (explicitSerieParidad) {
-    serie = Number(explicitSerieParidad[1]);
-    paridad = /II|Par/i.test(explicitSerieParidad[2]) ? 'PAR' : 'IMPAR';
-  }
-
-  if (!serie) {
-    const romanParen = rawName.match(/\((?:[^()]*?[-–]\s*)?(VII|VIII|IX|X)\)/i);
-    if (romanParen) {
-      const roman = romanParen[1].toUpperCase();
-      if (roman === 'VII') { serie = 400; paridad = 'IMPAR'; }
-      else if (roman === 'VIII') { serie = 400; paridad = 'PAR'; }
-      else if (roman === 'IX') { serie = 500; paridad = 'IMPAR'; }
-      else if (roman === 'X') { serie = 500; paridad = 'PAR'; }
-    }
-  }
-
-  if (!paridad) {
-    const parOnly = rawName.match(/\((Impar|Par)\)/i);
-    if (parOnly) {
-      paridad = /Par/i.test(parOnly[1]) ? 'PAR' : 'IMPAR';
-    }
-  }
-
-  // Inferir desde el código normalizado (ej. IQ-487, PV-831, IA-842, EF-485, etc.)
-  const digitsMatch = normCode.match(/(\d{3})[A-Z]?$/);
-  if (digitsMatch) {
-    const digits = digitsMatch[1];
-    const d1 = Number(digits[0]);
-    const d2 = Number(digits[1]);
-    const lastDigit = Number(digits[2]);
-
-    if (!serie) {
-      if (d1 >= 1 && d1 <= 7) {
-        serie = d1 * 100;
-      } else if (d1 === 8) {
-        if (d2 >= 3 && d2 <= 5) {
-          // Ej: AI-842 -> serie 400, AI-851 -> serie 500, PV-831 -> 500
-          serie = d2 === 4 ? 400 : 500;
-        } else {
-          serie = maxSerie >= 600 && rawName.toLowerCase().includes('600') ? 600 : 500;
-        }
-      }
-    }
-    if (!paridad) {
-      paridad = lastDigit % 2 === 0 ? 'PAR' : 'IMPAR';
-    }
-  }
-
-  if (!serie) {
-    serie = blockHeader.includes('500') ? 500 : maxSerie >= 500 ? 500 : 100;
-  }
-  if (serie > maxSerie) {
-    serie = maxSerie;
-  }
-  if (!paridad) {
-    paridad = 'IMPAR';
-  }
-
-  return {
-    serie,
-    paridad,
-    ciclo: seriesToCycle(serie, paridad),
-    tipo,
-  };
+  // La ubicación provisional se conserva para compatibilidad con el esquema.
+  // El catálogo publicado solo utiliza filas con ubicación confirmada.
+  const fallbackSeries = codeSeries ?? (digits?.startsWith('84') ? 400 : 500);
+  const serie = known?.serie ?? Math.min(fallbackSeries, maxSerie);
+  const paridad = known?.paridad ?? codeParity ?? 'IMPAR';
+  return { serie, paridad, ciclo: seriesToCycle(serie, paridad), tipo, ubicacionConfirmada: Boolean(known) };
 }
 
 function estimateHours(creditos) {
@@ -316,7 +272,8 @@ function parseDetailedPlanMarkdown(filePath, maxSerie) {
   for (const line of lines) {
     const headerMatch = line.match(/^###\s+Serie\s+([1-7]00)\s+[—–-]\s+(Impar|Par)\b/i);
     if (headerMatch) {
-      currentSerie = Math.min(Number(headerMatch[1]), maxSerie);
+      currentSerie = Number(headerMatch[1]);
+      if (currentSerie > maxSerie) throw new Error(`Serie fuera del plan en ${filePath}: ${currentSerie}`);
       currentParidad = headerMatch[2].toUpperCase() === 'PAR' ? 'PAR' : 'IMPAR';
       continue;
     }
@@ -480,6 +437,7 @@ function generate() {
           areaCurricular: item.areaCurricular,
           esNoExonerable: item.esNoExonerable,
           creditosRequisito: item.creditosRequisito,
+          ubicacionConfirmada: true,
         });
       }
 
@@ -500,6 +458,10 @@ function generate() {
       continue;
     }
 
+    const electiveSlots = plan.rows.flatMap((row) => {
+      const block = readSeriesBlock(row.block);
+      return block && /\*\*Electiv[oa]\*\*/i.test(row.rawItems) ? [block] : [];
+    });
     for (const row of plan.rows) {
       const parts = row.rawItems.split(/<br>/i);
       let itemIdx = 0;
@@ -525,7 +487,9 @@ function generate() {
         }
 
         const creditos = parseCredits(rawCred);
-        const placement = inferCoursePlacement(row.block, rawName, normCode, meta.maxSerie);
+        const placement = inferCoursePlacement(row.block, rawName, normCode, meta.maxSerie, electiveSlots);
+        const sourceCode = rawCode.toUpperCase();
+        const hasSourceAlias = normCode !== sourceCode && normCode.replace('-', '') !== sourceCode;
 
         // Limpiar etiquetas de ubicación entre paréntesis al final de electivos cuando ya están en serie/paridad si se desea,
         // preservando el nombre oficial legible.
@@ -567,6 +531,8 @@ function generate() {
           areaCurricular: inferAreaCurricular(placement.serie, normCode),
           esNoExonerable: 0,
           creditosRequisito: 0,
+          ubicacionConfirmada: placement.ubicacionConfirmada,
+          siglaFuente: hasSourceAlias ? sourceCode : null,
         });
       }
     }
@@ -797,6 +763,13 @@ function generate() {
       ),
     ),
   );
+  for (const pc of planCourses.filter((course) => !course.ubicacionConfirmada || course.siglaFuente)) {
+    const expectedCode = sqlStr(pc.codigo);
+    parts.push(
+      `UPDATE plan_cursos SET ubicacion_confirmada = ${pc.ubicacionConfirmada ? 1 : 0}, sigla_fuente = ${pc.siglaFuente ? sqlStr(pc.siglaFuente) : 'NULL'}` +
+      ` WHERE plan_id = ${pc.planId} AND curso_id = (SELECT id FROM cursos WHERE codigo = ${expectedCode});`,
+    );
+  }
   parts.push('');
 
   if (planDegreeUpdates.length > 0) {

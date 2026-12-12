@@ -2,6 +2,8 @@
 
 Matrícula UNSCH utiliza un Worker por entorno, Cloudflare Static Assets para el frontend y D1 para las escrituras transaccionales. La verificación local cubre la carga de las semillas, el inicio de sesión, la oferta, la confirmación y el reintento idempotente.
 
+Usa **staging** para publicar la demostración académica. La operación institucional requiere datos autorizados, la integración de pagos reales y una validación del piloto.
+
 ---
 
 ## 1. Comprobaciones locales
@@ -9,13 +11,16 @@ Matrícula UNSCH utiliza un Worker por entorno, Cloudflare Static Assets para el
 Para comprobar el repositorio y compilar el frontend, ejecuta los siguientes comandos.
 
 ```bash
-npm run check:boundaries
+npm ci
 npm test
 npm run build
+npm run test:e2e
+npm run cf:dry-run
 ```
 
 - `npm run check:boundaries` garantiza **0 dependencias cíclicas** (RNF-09) y **0 importaciones `node:*`** dentro del grafo del Worker (`apps/api/src/worker.ts`).
 - `npm run build` genera los recursos que Wrangler empaqueta para el despliegue. La carpeta `apps/web/dist/` también incluye una versión de demostración para el arranque rápido desde un checkout.
+- `npm run test:e2e` usa Chrome local. `npm run cf:dry-run` comprueba el paquete del Worker y sus recursos estáticos sin publicarlo. [Comando deploy de Wrangler](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy)
 
 ---
 
@@ -31,10 +36,10 @@ npx wrangler whoami
 ## 3. Crear la base de datos D1 remota
 
 ```bash
-npx wrangler d1 create matricula-unsch-db
+npx wrangler d1 create matricula-unsch-db-staging --config apps/api/wrangler.jsonc
 ```
 
-Copia el `database_id` que imprime Wrangler al binding `DB` del entorno correspondiente. La base de staging se identifica como `matricula-unsch-db-staging`. [Configuración de Wrangler](../apps/api/wrangler.jsonc)
+Copia el `database_id` que imprime Wrangler al binding `DB` de `env.staging`. El valor de ceros en el repositorio es un marcador para el arranque local. Para una instalación institucional se usa otra base, `matricula-unsch-db`, en `env.production`. [Configuración de Wrangler](../apps/api/wrangler.jsonc)
 
 ---
 
@@ -50,15 +55,14 @@ npm run cf:dev
 ```
 
 ### D1 remoto
-```bash
-npm run cf:d1:migrate:remote
-```
 
 La migración `0002_perfil_y_apertura.sql` conserva matrículas, ocupación e historial de actas de una base que ya aplicó `0001`. Carga el catálogo de prefijos, la afiliación, el ingreso y la progresión institucional del periodo antes de abrir el turno. El prototipo mantiene consultables las constancias históricas mientras OTI completa los datos.
 
-La migración `0003_depurar_malla_epis_2018r.sql` retira las siglas de demostración de la malla de Ingeniería de Sistemas y conserva su historial. La semilla `0003_seed_demo_epis.sql` carga secciones y actas sintéticas con siglas del plan 2018-R para los entornos de demostración que ya tienen el catálogo de la semilla 0002.
+La migración `0003_depurar_malla_epis_2018r.sql` retira las siglas de demostración de la malla de Ingeniería de Sistemas y conserva su historial. Las migraciones 0004 y 0005 agregan la cola de constancias y el límite de electivos por plan. La semilla `0003_seed_demo_epis.sql` carga secciones y actas sintéticas con siglas del plan 2018-R. [Migraciones D1](https://developers.cloudflare.com/d1/reference/migrations/)
 
-El comando `cf:d1:seed:remote` carga cuentas y credenciales sintéticas en staging.
+La migración `0007_corregir_siglas_y_paridad_curricular.sql` corrige ubicaciones por programa, plan y sigla y conserva el historial. En **Panel Administrador → Plan de Estudios → Sin confirmar**, OTI puede consultar las asignaturas cuya ubicación requiere revisión antes de publicarse. [Índice de planes de la UNSCH](https://enlinea.unsch.edu.pe/index.php/planes-estudio/)
+
+Conserva las semillas del repositorio para local y staging. El comando `cf:d1:seed:remote` carga cuentas sintéticas en staging.
 
 ```bash
 npx wrangler d1 migrations apply DB --env staging --remote --config apps/api/wrangler.jsonc
@@ -71,11 +75,17 @@ npm run cf:d1:seed:remote
 
 ```bash
 npx wrangler secret put JWT_SECRET --config apps/api/wrangler.jsonc --env staging
+npx wrangler secret put IZIPAY_MERCHANT_CODE --config apps/api/wrangler.jsonc --env staging
+npx wrangler secret put IZIPAY_API_KEY --config apps/api/wrangler.jsonc --env staging
 npx wrangler secret put IZIPAY_HASH_KEY --config apps/api/wrangler.jsonc --env staging
 npx wrangler secret put IZIPAY_PUBLIC_KEY --config apps/api/wrangler.jsonc --env staging
 ```
 
-Staging y producción usan el modo `IZIPAY_SANDBOX`. La recepción firmada se comprueba con datos sintéticos. La generación del token de sesión, el Checkout Web y la conciliación con Izipay quedan pendientes de integración y validación con un comercio de pruebas. [Notificaciones de Izipay](https://developers.izipay.pe/web-core/notifications/)
+`IZIPAY_API_KEY` es la clave API del botón de pagos que usa el Worker para obtener el token. `IZIPAY_PUBLIC_KEY` es la clave RSA pública que el formulario usa como `keyRSA`. `IZIPAY_HASH_KEY` verifica las notificaciones de ese comercio. Introduce los valores cuando Wrangler los solicite. [Credenciales de Izipay](https://developers.izipay.pe/credentials/) · [Secretos de Workers](https://developers.cloudflare.com/workers/configuration/secrets/)
+
+Aplica la migración `0006_checkout_izipay.sql` antes del despliegue. En **Pagos → Pagar con Izipay**, el Worker toma el importe de la orden en D1, solicita el token de sesión y abre Checkout Web. En HTTPS envía como `urlIPN` la ruta `/api/payments/izipay/result` del mismo dominio. Usa el comercio y las tarjetas de prueba de Izipay. El formulario envía datos sintéticos de facturación. [Inicio rápido de Checkout Web](https://developers.izipay.pe/web-core/quickstart/) · [Notificaciones de Izipay](https://developers.izipay.pe/web-core/notifications/)
+
+Comprueba un pago aprobado, uno rechazado y un reenvío de la notificación en Sandbox. Una orden iniciada permanece pendiente hasta recibir un resultado válido. En caso de duda, consulta la operación en el Panel de Comercio de Izipay. La conciliación remota automática y los cobros reales quedan pendientes.
 
 ---
 
@@ -114,14 +124,16 @@ El portal, la estructura, las siglas de escuela y los horarios públicos para un
 
 ### Publicar
 
-```bash
-npm run cf:deploy
-```
+Desde la raíz del repositorio, aplica primero las migraciones de staging, compila y despliega la demostración.
 
-O para un entorno específico:
 ```bash
+npx wrangler d1 migrations apply DB --env staging --remote --config apps/api/wrangler.jsonc
+npm run build
+npm run cf:dry-run
 npx wrangler deploy --config apps/api/wrangler.jsonc --env staging
 ```
+
+Para el entorno de producción, `npm run cf:deploy` ejecuta las pruebas, compila, aplica las migraciones de D1 y despliega el Worker. Antes de habilitar ese entorno para matrículas reales, siguen pendientes la incorporación de datos autorizados y la integración de pagos productivos.
 
 ---
 
@@ -155,4 +167,4 @@ En **GitHub → Settings → Secrets and variables → Actions**:
 - **Secrets**: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
 - **Variables**: `ENABLE_CLOUDFLARE_DEPLOY = true`
 
-El workflow [.github/workflows/ci-cd.yml](../.github/workflows/ci-cd.yml) ejecutará `check:boundaries → db:reset → test → build` y bloqueará el despliegue si cualquier verificación falla.
+El flujo instala las dependencias del archivo de bloqueo, prepara SQLite, ejecuta las pruebas unitarias y de integración, compila y valida los flujos en Chrome. Finalmente ejecuta el empaquetado de Wrangler sin publicación. Con la variable de despliegue habilitada, los cambios en `main` aplican las migraciones de producción y después publican el Worker. El flujo mantiene un único despliegue de producción en ejecución. [Workflow](../.github/workflows/ci-cd.yml) · [Concurrencia en GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)

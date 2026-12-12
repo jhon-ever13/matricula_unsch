@@ -19,6 +19,28 @@ export interface AdminEnrollmentWindow extends EnrollmentWindowInput {
   updatedAt: string;
 }
 
+export interface PublicEnrollmentWindow {
+  id: number;
+  cohorte: EnrollmentCohort;
+  condicionAcademica: AcademicCondition;
+  inicioIso: string;
+  cierreIso: string;
+}
+
+export interface PublicPortalInfo {
+  periodo: {
+    id: number;
+    codigo: string;
+    nombre: string;
+    fecha_inicio: string;
+    fecha_fin: string;
+    estado: string;
+    fase: string;
+  } | null;
+  estadisticas: { totalCursos: number; totalSecciones: number; vacantesDisponibles: number };
+  turnos: PublicEnrollmentWindow[];
+}
+
 export type PaymentStatus = 'PENDIENTE' | 'APROBADO' | 'RECHAZADO';
 
 export type SessionType = 'TEORIA' | 'PRACTICA' | 'LABORATORIO' | 'TALLER';
@@ -206,6 +228,8 @@ export interface StudentProfile {
 
 export interface PaymentRecord {
   simulacionDisponible?: boolean;
+  izipayDisponible?: boolean;
+  checkoutEnProceso?: boolean;
   id: number;
   estudianteId: number;
   periodoId: number;
@@ -216,6 +240,42 @@ export interface PaymentRecord {
   estado: PaymentStatus;
   pasarela: string;
   updatedAt: string;
+}
+
+export interface IzipayCheckoutSession {
+  authorization: string;
+  keyRSA: string;
+  config: {
+    transactionId: string;
+    action: 'pay';
+    merchantCode: string;
+    order: {
+      orderNumber: string;
+      currency: string;
+      amount: string;
+      processType: 'AT';
+      merchantBuyerId: string;
+      dateTimeTransaction: string;
+    };
+    billing: IzipaySandboxAddress;
+    shipping: IzipaySandboxAddress;
+    urlIPN?: string;
+    render: { typeForm: 'pop-up' };
+  };
+}
+
+interface IzipaySandboxAddress {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phoneNumber: string;
+  street: string;
+  city: string;
+  state: string;
+  country: string;
+  postalCode: string;
+  documentType: string;
+  document: string;
 }
 
 export interface UserSession {
@@ -348,9 +408,10 @@ export interface AdminOverview {
     codigo: string;
     nombre: string;
     creditos: number;
-    ciclo: number;
-    serie: CourseSeries;
-    paridadSemestre: SemesterParity;
+    ciclo: number | null;
+    serie: CourseSeries | null;
+    paridadSemestre: SemesterParity | null;
+    ubicacionConfirmada: boolean;
     tipo: CourseType;
     areaCurricular: string;
     esNoExonerable: boolean;

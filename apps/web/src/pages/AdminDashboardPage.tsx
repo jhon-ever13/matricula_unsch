@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '../api/client.ts';
 import { EnrollmentWindowsPanel } from '../components/EnrollmentWindowsPanel.tsx';
 import { UnschShield } from '../components/InstitutionalLayout.tsx';
-import type { AdminOverview, PaymentStatus } from '../shared.ts';
+import type { AdminOverview, PaymentStatus, SemesterParity } from '../shared.ts';
 import { getAllowedSeriesForMax } from '../shared.ts';
 
 type AdminTab = 'secciones' | 'bloques' | 'turnos' | 'plan' | 'pagos' | 'auditoria';
@@ -29,6 +29,7 @@ export function AdminDashboardPage() {
   const [planId, setPlanId] = useState<number | null>(null);
   const [serieFilter, setSerieFilter] = useState<number | null>(null);
   const [planCourseSearch, setPlanCourseSearch] = useState('');
+  const [planParity, setPlanParity] = useState<SemesterParity | 'TODOS' | 'PENDIENTE'>('TODOS');
 
   const [secCursoId, setSecCursoId] = useState(4);
   const [secCode, setSecCode] = useState('C');
@@ -63,8 +64,9 @@ export function AdminDashboardPage() {
       if (res.data.filtros.facultadId) setFacultadId(res.data.filtros.facultadId);
       if (res.data.filtros.escuelaId) setEscuelaId(res.data.filtros.escuelaId);
       if (res.data.filtros.planId) setPlanId(res.data.filtros.planId);
-      if (res.data.cursos.length > 0 && !res.data.cursos.some((c) => c.id === secCursoId)) {
-        setSecCursoId(res.data.cursos[0]!.id);
+      const sectionCourses = res.data.cursos.filter((course) => course.ubicacionConfirmada);
+      if (!sectionCourses.some((course) => course.id === secCursoId)) {
+        setSecCursoId(sectionCourses[0]?.id ?? 0);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error cargando panel administrador.');
@@ -114,10 +116,12 @@ export function AdminDashboardPage() {
 
   const visiblePlanCourses = useMemo(() => {
     const q = planCourseSearch.trim().toLowerCase();
-    const list = overview?.cursos ?? [];
-    if (!q) return list;
-    return list.filter((c) => `${c.codigo} ${c.nombre}`.toLowerCase().includes(q));
-  }, [overview, planCourseSearch]);
+    return (overview?.cursos ?? []).filter((course) => {
+      const placement = course.ubicacionConfirmada ? course.paridadSemestre : 'PENDIENTE';
+      return (planParity === 'TODOS' || planParity === placement)
+        && `${course.codigo} ${course.nombre}`.toLowerCase().includes(q);
+    });
+  }, [overview, planCourseSearch, planParity]);
 
   const handleFacultyChange = (newFacId: number) => {
     const fac = overview?.facultades.find((f) => f.id === newFacId);
@@ -777,9 +781,10 @@ export function AdminDashboardPage() {
                   onChange={(e) => setSecCursoId(Number(e.target.value))}
                   className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-medium"
                 >
-                  {overview.cursos.map((c) => (
+                  {secCursoId === 0 && <option value={0}>No hay asignaturas con semestre confirmado</option>}
+                  {overview.cursos.filter((c) => c.ubicacionConfirmada).map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.codigo} (S-{c.serie}) — {c.nombre}
+                      {c.codigo} (S-{c.serie} · {c.paridadSemestre}) — {c.nombre}
                     </option>
                   ))}
                 </select>
@@ -873,7 +878,7 @@ export function AdminDashboardPage() {
               <div className="md:col-span-2 flex items-end">
                 <button
                   type="submit"
-                  disabled={overview.cursos.length === 0}
+                  disabled={secCursoId === 0}
                   className="w-full h-10 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-50 text-on-primary text-sm font-bold shadow-sm transition-colors"
                 >
                   Publicar Sección en Oferta
@@ -927,7 +932,7 @@ export function AdminDashboardPage() {
                 className="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold"
               >
                 <option value="REGULAR">REGULAR (Series por paridad)</option>
-                <option value="INGRESANTE">INGRESANTE (6 cursos Serie 100)</option>
+                <option value="INGRESANTE">INGRESANTE (primer ciclo de su malla)</option>
               </select>
             </div>
             <div>
@@ -1014,17 +1019,34 @@ export function AdminDashboardPage() {
                 {currentPlanInfo?.planCodigo ?? currentSchool?.planCodigo}
               </p>
             </div>
-            <div className="relative w-full sm:w-72 flex items-center">
-              <span className="material-symbols-outlined absolute left-3 text-text-muted text-[18px]">
-                search
-              </span>
-              <input
-                type="text"
-                value={planCourseSearch}
-                onChange={(e) => setPlanCourseSearch(e.target.value)}
-                placeholder="Buscar código o asignatura..."
-                className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs"
-              />
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+              <select
+                aria-label="Semestre del plan"
+                className="h-9 rounded-lg bg-surface-container-low border border-surface-border px-3 text-xs"
+                value={planParity}
+                onChange={(event) => {
+                  const parity = event.target.value as typeof planParity;
+                  setPlanParity(parity);
+                  if (parity === 'PENDIENTE' && serieFilter !== null) handleSerieChange(null);
+                }}
+              >
+                <option value="TODOS">Todos los semestres</option>
+                <option value="IMPAR">Impar</option>
+                <option value="PAR">Par</option>
+                <option value="PENDIENTE">Sin confirmar</option>
+              </select>
+              <div className="relative w-full sm:w-64 flex items-center">
+                <span className="material-symbols-outlined absolute left-3 text-text-muted text-[18px]">
+                  search
+                </span>
+                <input
+                  type="text"
+                  value={planCourseSearch}
+                  onChange={(e) => setPlanCourseSearch(e.target.value)}
+                  placeholder="Buscar código o asignatura..."
+                  className="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs"
+                />
+              </div>
             </div>
           </div>
           <div className="max-h-[460px] overflow-y-auto border border-surface-border rounded-xl">
@@ -1033,7 +1055,7 @@ export function AdminDashboardPage() {
                 <tr>
                   <th className="py-2.5 px-3">Código</th>
                   <th className="py-2.5 px-3">Asignatura</th>
-                  <th className="py-2.5 px-3">Serie / Ciclo</th>
+                  <th className="py-2.5 px-3">Serie / Semestre / Ciclo</th>
                   <th className="py-2.5 px-3 text-center">Créd.</th>
                   <th className="py-2.5 px-3">Tipo</th>
                   <th className="py-2.5 px-3 text-right">Acción</th>
@@ -1053,7 +1075,7 @@ export function AdminDashboardPage() {
                       <td className="py-2.5 px-3 font-medium text-text-main">{c.nombre}</td>
                       <td className="py-2.5 px-3 tabular-nums">
                         <span className="px-2 py-0.5 rounded-full bg-surface-container-low font-semibold">
-                          S-{c.serie} • C{c.ciclo}
+                          {c.ubicacionConfirmada ? `S-${c.serie} · ${c.paridadSemestre} · C${c.ciclo}` : 'Sin semestre confirmado'}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-center font-bold tabular-nums">{c.creditos}</td>
@@ -1065,11 +1087,12 @@ export function AdminDashboardPage() {
                       <td className="py-2.5 px-3 text-right">
                         <button
                           type="button"
+                          disabled={!c.ubicacionConfirmada}
                           onClick={() => {
                             setSecCursoId(c.id);
                             setActiveTab('secciones');
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary font-bold transition-colors"
+                          className="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary font-bold transition-colors disabled:opacity-50"
                         >
                           Abrir Sección
                         </button>

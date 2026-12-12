@@ -3428,11 +3428,11 @@ INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, cic
   (1561, 37, 1056, 'Taller de informe final de tesis', 10, 500, 'PAR', 4, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
   (1562, 37, 158, 'Servicio docente en la comunidad rural', 10, 500, 'PAR', 3, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
   (1563, 37, 1132, 'Geometría euclidiana', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1564, 37, 1133, 'TIC aplicada a la enseñanza de la matemática y física', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1564, 37, 1133, 'TIC aplicada a la enseñanza de la matemática y física', 6, 300, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1565, 37, 1134, 'Matemática y física recreativa', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1566, 37, 1135, 'Variable compleja', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1566, 37, 1135, 'Variable compleja', 6, 300, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1567, 37, 1136, 'Análisis de datos en la investigación de educación matemática', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1568, 37, 1137, 'Física experimental', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1568, 37, 1137, 'Física experimental', 6, 300, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1569, 38, 101, 'Comunicación oral y escrita', 1, 100, 'IMPAR', 3, 'OBLIGATORIO', 'Estudios generales', 0, 0),
   (1570, 38, 344, 'Psicología y desarrollo humano', 1, 100, 'IMPAR', 3, 'OBLIGATORIO', 'Estudios generales', 0, 0),
   (1571, 38, 102, 'Metodología del trabajo universitario', 1, 100, 'IMPAR', 3, 'OBLIGATORIO', 'Estudios generales', 0, 0),
@@ -3695,22 +3695,22 @@ INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, cic
   (1826, 9, 1266, 'Cultivos tropicales', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1827, 9, 1267, 'Biodiversidad del suelo y sus aplicaciones', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1828, 9, 1268, 'Manejo post cosecha', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1829, 9, 1269, 'Manejo y producción de semillas', 7, 400, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1830, 9, 1270, 'Medio ambiente y desarrollo sostenible', 7, 400, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1831, 9, 1271, 'Viticultura y enología', 7, 400, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1832, 9, 1272, 'Frutales de trópico', 7, 400, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1833, 9, 1273, 'Nematología', 7, 400, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1829, 9, 1269, 'Manejo y producción de semillas', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1830, 9, 1270, 'Medio ambiente y desarrollo sostenible', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1831, 9, 1271, 'Viticultura y enología', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1832, 9, 1272, 'Frutales de trópico', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1833, 9, 1273, 'Nematología', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1834, 9, 1274, 'Cultivos andinos nativos', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1835, 9, 1275, 'Apicultura y apiterapia', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1836, 9, 1276, 'Agricultura orgánica', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1837, 9, 1277, 'Agroforestería', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1838, 9, 1278, 'Fitopatología agrícola', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1839, 9, 1279, 'Proyectos forestales', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1840, 9, 1280, 'Evaluación de impacto ambiental', 8, 400, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1841, 9, 1281, 'Manejo de malezas', 8, 400, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1842, 9, 1282, 'Ingeniería genética vegetal', 8, 400, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1843, 9, 1283, 'Frutales de clima templado', 8, 400, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (1844, 9, 1284, 'Frutales nativos', 8, 400, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1840, 9, 1280, 'Evaluación de impacto ambiental', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1841, 9, 1281, 'Manejo de malezas', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1842, 9, 1282, 'Ingeniería genética vegetal', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1843, 9, 1283, 'Frutales de clima templado', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (1844, 9, 1284, 'Frutales nativos', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1845, 9, 1285, 'Recursos fitogenéticos', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1846, 9, 1286, 'Biotecnología vegetal', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (1847, 9, 1287, 'Manejo integrado de plagas', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
@@ -3882,11 +3882,11 @@ INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, cic
   (2011, 11, 1416, 'Internado en medicina veterinaria', 12, 600, 'PAR', 7, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
   (2012, 11, 1417, 'Internado en producción animal', 12, 600, 'PAR', 7, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
   (2013, 11, 1418, 'Internado en salud pública e inocuidad', 12, 600, 'PAR', 7, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
-  (2014, 11, 1419, 'Fauna silvestre y animales de zoológico (Impar)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2015, 11, 1420, 'Producción y salud de equinos (Impar)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2016, 11, 1421, 'Sistemas de producción agropecuaria y gestión ambiental (Impar)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2017, 11, 1422, 'Ganadería de precisión (Impar)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2018, 11, 1423, 'Imagenología veterinaria (Impar)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2014, 11, 1419, 'Fauna silvestre y animales de zoológico (Impar)', 11, 600, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2015, 11, 1420, 'Producción y salud de equinos (Impar)', 11, 600, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2016, 11, 1421, 'Sistemas de producción agropecuaria y gestión ambiental (Impar)', 11, 600, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2017, 11, 1422, 'Ganadería de precisión (Impar)', 11, 600, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2018, 11, 1423, 'Imagenología veterinaria (Impar)', 11, 600, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (2019, 11, 1424, 'Tecnología de transformación pecuaria (Par)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (2020, 11, 1425, 'Ganadería tropical y acuicultura (Par)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (2021, 11, 1426, 'Planificación, evaluación y gestión sanitaria (Par)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
@@ -4040,10 +4040,10 @@ INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, cic
   (2167, 27, 1516, 'Criminalística (600-I)', 11, 600, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (2168, 27, 1517, 'Destrezas judiciales y arbitrales (600-II)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (2169, 27, 1518, 'Tópicos de economía (600-II)', 12, 600, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2170, 27, 1519, 'Teatro', 6, 300, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2171, 27, 1520, 'Música', 6, 300, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2172, 27, 1521, 'Cine', 6, 300, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2173, 27, 1522, 'Folklore', 6, 300, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2170, 27, 1519, 'Teatro', 6, 300, 'PAR', 2, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
+  (2171, 27, 1520, 'Música', 6, 300, 'PAR', 2, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
+  (2172, 27, 1521, 'Cine', 6, 300, 'PAR', 2, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
+  (2173, 27, 1522, 'Folklore', 6, 300, 'PAR', 2, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
   (2174, 18, 101, 'Comunicación oral y escrita', 1, 100, 'IMPAR', 3, 'OBLIGATORIO', 'Estudios generales', 0, 0),
   (2175, 18, 344, 'Psicología y desarrollo humano', 1, 100, 'IMPAR', 3, 'OBLIGATORIO', 'Estudios generales', 0, 0),
   (2176, 18, 102, 'Metodología del trabajo universitario', 1, 100, 'IMPAR', 3, 'OBLIGATORIO', 'Estudios generales', 0, 0),
@@ -4329,12 +4329,12 @@ INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, cic
   (2454, 22, 1714, 'Psicoterapia II', 10, 500, 'PAR', 4, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
   (2455, 22, 1715, 'Trabajo de Investigación', 10, 500, 'PAR', 3, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
   (2456, 22, 1716, 'Prácticas pre-profesionales', 10, 500, 'PAR', 4, 'OBLIGATORIO', 'Estudios de especialidad', 0, 0),
-  (2457, 22, 1717, 'Psicología de las Adicciones', 9, 500, 'IMPAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2458, 22, 1718, 'Terapia Cognitivo Conductual', 9, 500, 'IMPAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2459, 22, 1719, 'Terapia Familiar Sistémica', 9, 500, 'IMPAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2460, 22, 1720, 'Psicología de la Felicidad', 10, 500, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2461, 22, 1721, 'Terapias Alternativas', 10, 500, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
-  (2462, 22, 1722, 'Gestión del Clima y Cultura Organizacional', 10, 500, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2457, 22, 1717, 'Psicología de las Adicciones', 7, 400, 'IMPAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2458, 22, 1718, 'Terapia Cognitivo Conductual', 7, 400, 'IMPAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2459, 22, 1719, 'Terapia Familiar Sistémica', 7, 400, 'IMPAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2460, 22, 1720, 'Psicología de la Felicidad', 8, 400, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2461, 22, 1721, 'Terapias Alternativas', 8, 400, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
+  (2462, 22, 1722, 'Gestión del Clima y Cultura Organizacional', 8, 400, 'PAR', 2, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (2463, 2, 101, 'Comunicación Oral y Escrita', 1, 100, 'IMPAR', 3, 'OBLIGATORIO', 'Estudios generales', 0, 0),
   (2464, 2, 102, 'Metodología del Trabajo Universitario', 1, 100, 'IMPAR', 3, 'OBLIGATORIO', 'Estudios generales', 0, 0),
   (2465, 2, 103, 'Ciencias Naturales y Medio Ambiente', 1, 100, 'IMPAR', 5, 'OBLIGATORIO', 'Estudios generales', 0, 0),
@@ -4534,6 +4534,122 @@ INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, cic
   (2657, 8, 1864, 'Investigación Operativa (500-I)', 9, 500, 'IMPAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (2658, 8, 1865, 'Teoría de la Regulación (500-II)', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0),
   (2659, 8, 1866, 'Gerencia de Proyectos (500-II)', 10, 500, 'PAR', 3, 'ELECTIVO', 'Estudios de especialidad', 0, 0);
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'IEN' WHERE plan_id = 30 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AI-IEN');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'PP1' WHERE plan_id = 30 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AI-PP1');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'PP2' WHERE plan_id = 30 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AI-PP2');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'AEA' WHERE plan_id = 30 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AI-AEA');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 25 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'TS-287');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 25 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'TS-290');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 25 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'CI-381');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 25 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ES-382');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 25 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'TS-490');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 25 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'TS-585');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'S/S' WHERE plan_id = 26 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'CC-PPP');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'S/S' WHERE plan_id = 26 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'CC-SSU');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 24 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PPAQ-582');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 24 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AQ-588');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 32 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PP-582');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 32 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'HI-588');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 3 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IN-181');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 3 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IN-182');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 3 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IN-281');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'RSU' WHERE plan_id = 3 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MI-RSU');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'PPP' WHERE plan_id = 3 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MI-PPP');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 5 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'FS-482');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 5 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'FS-594');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 5 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'FS-596');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 5 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'FS-593');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 5 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'FS-591');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 5 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'FS-598');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 33 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MA-492');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 33 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MA-494');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 33 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MA-591');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 33 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MA-593');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 33 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MA-596');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 33 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MA-598');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 34 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ES-489');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 34 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ES-491');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 34 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ES-490');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 34 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ES-492');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 34 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ES-589');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 34 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ES-591');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 13 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'RSU-594');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 13 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PP-590');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 35 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BT-394');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 35 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BT-396');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 35 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BT-591');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 35 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BT-593');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 35 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BT-592');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 35 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BT-594');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 36 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BR-491');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 36 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BR-493');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 36 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BR-595');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 36 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BR-597');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 36 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BR-596');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 36 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'BR-598');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 15 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AR-882');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 15 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PE-882');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 15 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AR-884');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 15 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PE-884');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 37 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MA-881');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 37 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'DI-883');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 37 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'DI-885');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 38 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'LI-882');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 38 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IN-884');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 38 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IN-886');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 38 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IN-888');
+UPDATE plan_cursos SET ubicacion_confirmada = 1, sigla_fuente = 'IN-382/QE-382' WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-ID1');
+UPDATE plan_cursos SET ubicacion_confirmada = 1, sigla_fuente = 'IDIOMA' WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-ID2');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PE-483');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PE-491');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-485');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-486');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-492');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-498');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PS-585');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-589');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PE-599');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'IN-482/QE-482' WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-ID3');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'IN-582/QE-582' WHERE plan_id = 17 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EF-ID4');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 9 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PP-581');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 9 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'SS-582');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 9 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IN-181');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 9 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IN-281');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 9 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'QE-281');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 10 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PP-591');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'AEIA' WHERE plan_id = 10 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IA-AEI');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = 'INBQ' WHERE plan_id = 10 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'IA-INQ');
+UPDATE plan_cursos SET ubicacion_confirmada = 1, sigla_fuente = 'IN-281/QE-281' WHERE plan_id = 11 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MV-ID1');
+UPDATE plan_cursos SET ubicacion_confirmada = 1, sigla_fuente = 'IN-380/QE-380' WHERE plan_id = 11 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MV-ID2');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 27 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AC-382');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 27 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AC-384');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 27 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AC-386');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 27 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AC-388');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 18 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'RH-282');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 18 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'AS-282');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 18 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'DI-481');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 18 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PS-481');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 18 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'DE-482');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 18 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EC-482');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 19 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'SE-481');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 19 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'SS-481');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 19 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ME-482');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 19 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MT-482');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 19 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ED-581');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 19 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'ME-581');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 20 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'CF-292');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 20 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'EN-381');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 20 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MH-481');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 20 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'OB-481');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 20 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'CF-593');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 20 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'CF-591');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 21 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'CC-881');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 21 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'QE-881');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 21 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'QE-882');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 21 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MH-881');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 21 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MH-882');
+UPDATE plan_cursos SET ubicacion_confirmada = 0, sigla_fuente = NULL WHERE plan_id = 21 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'MH-884');
+UPDATE plan_cursos SET ubicacion_confirmada = 1, sigla_fuente = 'PS-561*' WHERE plan_id = 22 AND curso_id = (SELECT id FROM cursos WHERE codigo = 'PS-561E');
 
 -- 6b. Actualizacion de creditos de grado para planes oficiales detallados
 UPDATE planes_estudio SET creditos_grado = 217, creditos_ingles = 6, eventos_academicos_min = 5 WHERE id = 1;
@@ -4617,7 +4733,7 @@ INSERT OR IGNORE INTO secciones (id, curso_id, periodo_id, escuela_id, codigo_se
   (239, 630, 2, 9, 'A', 'Ing. Rosa Flores Cárdenas', 'Pab. EPAG 105', 35, 22, 1),
   (240, 355, 2, 9, 'A', 'Mg. Wilfredo Castro Mendoza', 'Pab. EPAG 201', 35, 12, 1),
   (241, 1241, 2, 9, 'A', 'Dra. Silvia Pariona Rojas', 'Pab. EPAG 302', 35, 17, 1),
-  (242, 1284, 2, 9, 'A', 'Dr. Raúl Paredes Luján', 'Pab. EPAG 403', 35, 22, 1),
+  (242, 1253, 2, 9, 'A', 'Dr. Raúl Paredes Luján', 'Pab. EPAG 403', 35, 22, 1),
   (243, 1311, 2, 9, 'A', 'Mg. Marisol Tineo Sulca', 'Pab. EPAG 504', 35, 12, 1),
   (244, 792, 2, 10, 'A', 'Dr. Alfredo Cárdenas Prado', 'Pab. EPIA 101', 35, 10, 1),
   (245, 1315, 2, 10, 'A', 'Mg. Nancy Vega Ramírez', 'Pab. EPIA 202', 35, 15, 1),
@@ -4750,9 +4866,9 @@ INSERT OR IGNORE INTO secciones (id, curso_id, periodo_id, escuela_id, codigo_se
   (372, 981, 2, 13, 'A', 'Dr. César Bellido Gutiérrez', 'Pab. EPBI 304', 35, 23, 1),
   (373, 995, 2, 13, 'A', 'Ing. Rosa Flores Cárdenas', 'Pab. EPBI 405', 35, 13, 1),
   (374, 1005, 2, 13, 'A', 'Mg. Wilfredo Castro Mendoza', 'Pab. EPBI 501', 35, 18, 1),
-  (375, 1037, 2, 16, 'A', 'Mg. Gladys Oré Quispe', 'Pab. EPES 305', 35, 11, 1),
+  (375, 1137, 2, 16, 'A', 'Mg. Gladys Oré Quispe', 'Pab. EPES 305', 35, 11, 1),
   (376, 199, 2, 16, 'A', 'Dr. Alfredo Cárdenas Prado', 'Pab. EPES 401', 35, 16, 1),
-  (377, 1137, 2, 16, 'A', 'Mg. Nancy Vega Ramírez', 'Pab. EPES 502', 35, 21, 1),
+  (377, 1136, 2, 16, 'A', 'Mg. Nancy Vega Ramírez', 'Pab. EPES 502', 35, 21, 1),
   (378, 1106, 2, 16, 'A', 'Mg. Wilfredo Castro Mendoza', 'Pab. EPES 301', 35, 14, 1),
   (379, 1150, 2, 16, 'A', 'Dra. Silvia Pariona Rojas', 'Pab. EPES 402', 35, 19, 1),
   (380, 1124, 2, 16, 'A', 'Dr. Raúl Paredes Luján', 'Pab. EPES 503', 35, 24, 1),

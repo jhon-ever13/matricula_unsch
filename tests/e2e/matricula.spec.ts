@@ -7,6 +7,10 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/');
     await expect(page.getByText('Portal de Matrícula y Servicios Académicos')).toBeVisible();
+    await expect(page.locator('#unsch-user')).toHaveValue('');
+    await expect(page.locator('#unsch-pass')).toHaveValue('');
+    await expect(page.locator('#cronograma').getByRole('heading', { name: /Turnos de matrícula/ })).toBeVisible();
+    await expect(page.locator('#cronograma time[datetime="2025-03-17T08:00:00-05:00"]').first()).toContainText('08:00');
 
     // Escenario 1: Login estudiante regular (27220452 - EPIS 27 ingreso 2022)
     await page.locator('#unsch-user').fill('27220452');
@@ -79,6 +83,78 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
     }
     await expand.click();
     await expect(page.getByText(/20 \/ 25/)).toBeVisible();
+
+    await page.getByRole('button', { name: /Plan de Estudios/i }).click();
+    const parity = page.getByRole('combobox', { name: 'Semestre del plan' });
+    await parity.selectOption('PAR');
+    const network = page.getByRole('row').filter({ hasText: 'IS-486' });
+    await expect(network).toContainText('S-400 · PAR · C8');
+    await parity.selectOption('IMPAR');
+    await expect(network).toHaveCount(0);
+  });
+
+  test('Abre el Checkout Sandbox y actualiza Pagos tras el resultado validado', async ({ page }) => {
+    let started = false;
+    let verified = false;
+    await page.route('**/api/auth/me', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.payment) {
+        body.payment = {
+          ...body.payment,
+          estado: verified ? 'APROBADO' : 'PENDIENTE',
+          simulacionDisponible: false,
+          izipayDisponible: true,
+          checkoutEnProceso: started && !verified,
+        };
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.route('**/api/payments/izipay/checkout', async (route) => {
+      expect(route.request().method()).toBe('POST');
+      started = true;
+      await route.fulfill({ status: 201, json: {
+        checkout: { authorization: 'token-prueba', keyRSA: 'rsa-prueba', config: { order: { amount: '120.00' } } },
+      } });
+    });
+    await page.route('**/api/payments/izipay/result', async (route) => {
+      expect(route.request().postDataJSON()).toEqual({ payloadHttp: 'resultado-prueba', signature: 'firma-prueba' });
+      verified = true;
+      await route.fulfill({ json: { ok: true } });
+    });
+    await page.route('https://sandbox-checkout.izipay.pe/payments/v1/js/index.js', async (route) => {
+      await route.fulfill({ contentType: 'application/javascript', body: `
+        window.Izipay = class {
+          constructor({ config }) { this.config = config; }
+          LoadForm({ authorization, keyRSA, callbackResponse }) {
+            if (authorization !== 'token-prueba' || keyRSA !== 'rsa-prueba') throw new Error('Credenciales de prueba inválidas');
+            const button = document.createElement('button');
+            button.textContent = 'Finalizar pago de prueba';
+            button.dataset.amount = this.config.order.amount;
+            button.onclick = () => {
+              button.remove();
+              callbackResponse({ payloadHttp: 'resultado-prueba', signature: 'firma-prueba' });
+            };
+            document.body.append(button);
+          }
+        };`
+      });
+    });
+    await page.goto('/');
+    await page.locator('#unsch-user').fill('27220890');
+    await page.locator('#unsch-pass').fill('Unsch2025!');
+    await page.getByRole('button', { name: /Ingresar al Sistema/i }).click();
+    await expect(page).toHaveURL(/\/estudiante/);
+    await page.goto('/pagos');
+    const payButton = page.getByRole('button', { name: 'Pagar con Izipay' });
+    await expect(page.getByTestId('payment-status-badge')).toHaveText('PENDIENTE');
+    await payButton.click();
+    const provider = page.getByRole('button', { name: 'Finalizar pago de prueba' });
+    await expect(provider).toHaveAttribute('data-amount', '120.00');
+    await expect(payButton).toBeDisabled();
+    await provider.click();
+    await expect(page.getByTestId('payment-status-badge')).toHaveText('APROBADO');
+    await expect(page.getByText('Continuar a Matrícula', { exact: false })).toBeVisible();
   });
 
   test('OTI programa y edita un turno con fecha y hora de Lima', async ({ browser, baseURL }) => {
@@ -112,7 +188,9 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
       await expect(page.getByRole('status').filter({ hasText: 'Turno guardado.' })).toBeVisible();
       await expect(page.getByRole('cell', { name: 'Programado' })).toBeVisible();
 
-      await page.reload();
+      await page.goto('/');
+      await expect(page.locator(`#cronograma time[datetime="${day}T08:00:00-05:00"]`)).toContainText('08:00');
+      await page.goto('/admin');
       await page.getByRole('button', { name: 'Turnos de matrícula' }).click();
       await expect(page.getByLabel('Inicio en Lima')).toHaveValue(`${day}T08:00`);
       await page.getByLabel('Habilitar turno').uncheck();

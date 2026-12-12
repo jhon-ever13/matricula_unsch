@@ -3,10 +3,12 @@ import type {
   AdminOverview,
   EnrollmentWindowInput,
   EnrollmentReceipt,
+  IzipayCheckoutSession,
   OfferingCourse,
   OfferingSection,
   PaymentRecord,
   PaymentStatus,
+  PublicPortalInfo,
   StudentProfile,
   UserSession,
   ValidationResult,
@@ -94,14 +96,7 @@ export const apiClient = {
       `/api/admin/offer-blocks?periodoId=${periodoId}&escuelaId=${escuelaId}&planId=${planId}`,
     ),
 
-  getPortalPublic: () =>
-    requestJson<{
-      ok: true;
-      data: {
-        periodo: { codigo: string; nombre: string; fase: string; estado: string };
-        estadisticas: { totalCursos: number; totalSecciones: number; vacantesDisponibles: number };
-      };
-    }>('/api/public/portal'),
+  getPortalPublic: () => requestJson<{ ok: true; data: PublicPortalInfo }>('/api/public/portal'),
 
   login: (identifier: string, password: string) =>
     requestJson<{
@@ -142,6 +137,14 @@ export const apiClient = {
     }>('/api/offerings'),
 
   getMyPayment: () => requestJson<{ ok: true; payment: PaymentRecord }>('/api/payments/my-status'),
+
+  startIzipayCheckout: () =>
+    requestJson<{ ok: true; checkout: IzipayCheckoutSession }>('/api/payments/izipay/checkout', { method: 'POST' }),
+
+  submitIzipayResult: (payload: { payloadHttp: string; signature: string }) =>
+    requestJson<{ ok: true }>('/api/payments/izipay/result', {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
 
   simulatePayment: (estado: PaymentStatus, pasarela?: string) =>
     requestJson<{ ok: true; payment: PaymentRecord }>('/api/payments/simulate', {

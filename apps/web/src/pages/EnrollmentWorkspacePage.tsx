@@ -552,7 +552,7 @@ export function EnrollmentWorkspacePage() {
               <div className="flex items-center gap-3 mb-1">
                 <UnschShield className="h-9 w-9 object-contain" />
                 <h2 className="font-headline-sm font-bold text-primary">
-                  Resumen Previo de Matrícula 2025-I
+                  Resumen de matrícula{profile?.periodoCodigo ? ` · ${profile.periodoCodigo}` : ''}
                 </h2>
               </div>
               <p className="font-body-sm text-text-muted mt-1">

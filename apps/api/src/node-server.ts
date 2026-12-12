@@ -77,6 +77,10 @@ export function createLocalEnv(dbPath = process.env.DATABASE_PATH || defaultDbPa
     DB: adapter,
     JWT_SECRET: process.env.JWT_SECRET || 'unsch-dev-secret-change-in-prod-2025',
     IZIPAY_MODE: process.env.IZIPAY_MODE || 'SIMULATOR',
+    IZIPAY_MERCHANT_CODE: process.env.IZIPAY_MERCHANT_CODE,
+    IZIPAY_API_KEY: process.env.IZIPAY_API_KEY,
+    IZIPAY_PUBLIC_KEY: process.env.IZIPAY_PUBLIC_KEY,
+    IZIPAY_HASH_KEY: process.env.IZIPAY_HASH_KEY,
     ASSETS: {
       fetch: async (req: Request) => {
         const url = new URL(req.url);

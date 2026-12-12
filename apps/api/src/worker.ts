@@ -49,7 +49,7 @@ export function createWorkerHandler(getEdgeCache = cloudflareCache) {
         const edgeCache = publicUrl ? getEdgeCache() : undefined;
 
         if (publicUrl && edgeCache) {
-          publicUrl.searchParams.set('__unsch_edge', 'v2');
+          publicUrl.searchParams.set('__unsch_edge', 'v4');
           const cacheKey = new Request(publicUrl);
           const hit = await edgeCache.match(cacheKey).catch(() => undefined);
           if (hit) {

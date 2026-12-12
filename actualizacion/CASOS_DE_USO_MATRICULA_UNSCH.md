@@ -90,7 +90,7 @@ Académico obtiene la malla, serie y ciclo del periodo. Aplica la publicación, 
 | Paso | Acción del actor | Reacción del sistema |
 | --- | --- | --- |
 | 1 | Abre la oferta y selecciona el periodo. | Carga la ficha del titular y comprueba el bloque OTI y el turno. Si falta la publicación del bloque o la ventana vigente, la zona de cursos queda vacía. |
-| 2 | Filtra por escuela, plan o curso. | Lista los cursos publicados para su malla y paridad. Para el ingresante muestra seis cursos de primer ciclo. En series superiores incluye hasta dos electivos configurados por serie y malla. |
+| 2 | Filtra por escuela, plan o curso. | Lista los cursos publicados para su malla y paridad. Para el ingresante muestra los obligatorios de primer ciclo de su plan. En series superiores incluye hasta dos electivos configurados por serie y malla. |
 | 3 | Abre una sección. | Muestra los grupos publicados A y B, docentes, aulas, horarios y cupos por sección. Indica el código y motivo si el Kardex muestra un prerrequisito pendiente. |
 
 #### Alternativas
@@ -285,7 +285,7 @@ Matrícula recupera primero los resultados de idempotencia aplicables. Para inte
 | Paso | Acción del actor | Reacción del sistema |
 | --- | --- | --- |
 | 1 | Selecciona escuela, periodo y una o todas las series configuradas. | Carga el cronograma y un resumen del alcance, con los cursos, grupos, horarios y cupos por serie. |
-| 2 | Revisa el resumen y elige Habilitar matrícula una sola vez. | Valida autorización, fechas, composición por malla, seis cursos del ingresante, hasta dos electivos por serie superior y grupos A/B con cupos. Publica el bloque y su auditoría en una transacción. |
+| 2 | Revisa el resumen y elige Habilitar matrícula una sola vez. | Valida autorización, fechas, los obligatorios de primer ciclo de la malla del ingresante, hasta dos electivos por serie superior y grupos A/B con cupos. Publica el bloque y su auditoría en una transacción. |
 | 3 | Elige Cerrar al terminar el periodo. | Persiste el cierre para intentos nuevos y registra actor, fecha y estados. Conserva las matrículas confirmadas. |
 
 #### Alternativas

@@ -8,6 +8,8 @@ import type {
   OfferingCourse,
   OfferingSection,
   PrerequisiteInfo,
+  PublicEnrollmentWindow,
+  PublicPortalInfo,
   ScheduleBlock,
   SchoolPlanSummary,
   SchoolStructureItem,
@@ -64,9 +66,9 @@ export async function getCurrentOrLatestPeriod(db: D1Database): Promise<ActivePe
     .first<ActivePeriodRow>();
 }
 
-export async function getPortalPublicInfo(db: D1Database) {
-  const period = await getActivePeriod(db);
-  const stats = await db
+export async function getPortalPublicInfo(db: D1Database): Promise<PublicPortalInfo> {
+  const period = await getCurrentOrLatestPeriod(db);
+  const statsQuery = db
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM cursos WHERE activo = 1) AS total_cursos,
@@ -74,12 +76,21 @@ export async function getPortalPublicInfo(db: D1Database) {
          (SELECT COALESCE(SUM(capacidad_maxima - vacantes_ocupadas), 0)
           FROM secciones WHERE periodo_id = ? AND activa = 1) AS vacantes_disponibles`,
     )
-    .bind(period.id, period.id)
+    .bind(period?.id ?? null, period?.id ?? null)
     .first<{
       total_cursos: number;
       total_secciones: number;
       vacantes_disponibles: number;
     }>();
+  const windowsQuery = period?.estado === 'ACTIVO'
+    ? db.prepare(
+      `SELECT id, cohorte, condicion_academica AS condicionAcademica, inicio_iso AS inicioIso, cierre_iso AS cierreIso
+       FROM ventanas_matricula
+       WHERE periodo_id = ? AND habilitada_oti = 1 AND julianday(inicio_iso) < julianday(cierre_iso)
+       ORDER BY julianday(inicio_iso), id`,
+    ).bind(period.id).all<PublicEnrollmentWindow>()
+    : null;
+  const [stats, windows] = await Promise.all([statsQuery, windowsQuery]);
 
   return {
     periodo: period,
@@ -88,32 +99,7 @@ export async function getPortalPublicInfo(db: D1Database) {
       totalSecciones: stats?.total_secciones ?? 0,
       vacantesDisponibles: stats?.vacantes_disponibles ?? 0,
     },
-    turnos: [
-      {
-        titulo: 'Ponderados Altos y Primeros Puestos',
-        badge: 'GRUPO DE EXCELENCIA',
-        estado: 'Finalizado',
-        descripcion: 'Estudiantes con promedio ≥ 14.50 y deportistas calificados.',
-        fecha: '17 - 18 Marzo',
-        horario: '08:00 - 23:59 h',
-      },
-      {
-        titulo: 'Estudiantes Regulares UNSCH',
-        badge: 'TURNO EN CURSO',
-        estado: 'Activo hoy',
-        descripcion: 'Matrícula por facultades e ingreso correlativo según créditos aprobados.',
-        fecha: '19 - 22 Marzo',
-        horario: 'Según Cita Web',
-      },
-      {
-        titulo: 'Extemporánea y Rectificaciones',
-        badge: 'PRÓXIMA FASE',
-        estado: 'Pendiente',
-        descripcion: 'Modificación de asignaturas, desmatriculación y casos especiales.',
-        fecha: '24 - 26 Marzo',
-        horario: '08:30 - 16:00 h',
-      },
-    ],
+    turnos: windows?.results ?? [],
   };
 }
 
@@ -220,6 +206,7 @@ export async function getInstitutionalStructure(db: D1Database): Promise<Faculty
 interface PlanCourseRow {
   plan_curso_id: number;
   curso_id: number;
+  escuela_id: number;
   codigo: string;
   nombre: string;
   horas_teoria: number;
@@ -302,7 +289,7 @@ export async function getOfferingsCatalog(
     planEscuelaId = planMeta?.escuela_id ?? null;
   }
 
-  const whereParts: string[] = ['c.activo = 1'];
+  const whereParts: string[] = ['c.activo = 1', 'pc.ubicacion_confirmada = 1'];
   const bindParams: Array<string | number> = [];
   if (options.planId) {
     whereParts.push('pc.plan_id = ?');
@@ -313,12 +300,15 @@ export async function getOfferingsCatalog(
     bindParams.push(options.serie);
   }
 
-  const planSql = `SELECT pc.id AS plan_curso_id, c.id AS curso_id, c.codigo,
+  const planSql = `SELECT pc.id AS plan_curso_id, c.id AS curso_id, p.escuela_id,
+                          COALESCE(pc.sigla_fuente, c.codigo) AS codigo,
                           COALESCE(pc.nombre_asignatura, c.nombre) AS nombre,
                           c.horas_teoria, c.horas_practica, c.horas_laboratorio,
                           pc.ciclo, pc.serie, pc.paridad_semestre, pc.creditos, pc.tipo, pc.creditos_requisito
                    FROM plan_cursos pc
                    JOIN cursos c ON c.id = pc.curso_id
+                   JOIN planes_estudio pe ON pe.id = pc.plan_id
+                   JOIN programas p ON p.id = pe.programa_id
                    WHERE ${whereParts.join(' AND ')}
                    ORDER BY pc.serie ASC, pc.ciclo ASC, c.codigo ASC`;
   const planStmt = bindParams.length > 0 ? db.prepare(planSql).bind(...bindParams) : db.prepare(planSql);
@@ -327,10 +317,14 @@ export async function getOfferingsCatalog(
   const prereqsStmt = options.planId
     ? db
         .prepare(
-          `SELECT pr.plan_curso_id, pr.curso_requisito_id, c.codigo, c.nombre, pr.nota_minima
+          `SELECT pr.plan_curso_id, pr.curso_requisito_id,
+                  COALESCE(req.sigla_fuente, c.codigo) AS codigo,
+                  COALESCE(req.nombre_asignatura, c.nombre) AS nombre, pr.nota_minima
            FROM prerrequisitos pr
            JOIN cursos c ON c.id = pr.curso_requisito_id
-           WHERE pr.plan_curso_id IN (SELECT id FROM plan_cursos WHERE plan_id = ?)`,
+           JOIN plan_cursos origen ON origen.id = pr.plan_curso_id
+           LEFT JOIN plan_cursos req ON req.plan_id = origen.plan_id AND req.curso_id = c.id
+           WHERE origen.plan_id = ?`,
         )
         .bind(options.planId)
     : db.prepare(
@@ -416,7 +410,8 @@ export async function getOfferingsCatalog(
     const cumplePrerrequisitos = requisitos.every((req) => req.cumplido !== false) &&
       !hasPendingCreditRequirement(requisitoCreditos);
 
-    const rawSections = sectionsByCourse.get(pc.curso_id) ?? [];
+    const rawSections = (sectionsByCourse.get(pc.curso_id) ?? [])
+      .filter((section) => section.escuela_id === null || section.escuela_id === pc.escuela_id);
     const mappedSections: OfferingSection[] = rawSections.map((s) => ({
       id: s.id,
       cursoId: pc.curso_id,

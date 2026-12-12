@@ -58,6 +58,11 @@ import {
 } from './modules/enrollment/enrollment.service.ts';
 import { dispatchReceiptArchive } from './modules/receipts/receipt-archive.service.ts';
 import {
+  getIzipayCheckoutConfig,
+  hasPendingIzipayCheckout,
+  startIzipayCheckout,
+} from './modules/payments/izipay-checkout.service.ts';
+import {
   createPaymentOrder,
   getEnrollmentPaymentStatus,
   getPaymentForStudent,
@@ -128,6 +133,10 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
       if (!payment.simulacionDisponible) {
         payment.estado = await getEnrollmentPaymentStatus(env.DB, estudianteId, payment.periodoId, env.IZIPAY_MODE);
         payment.pasarela = 'IZIPAY_SANDBOX';
+        payment.izipayDisponible = Boolean(getIzipayCheckoutConfig(env));
+        if (payment.izipayDisponible && payment.estado !== 'APROBADO') {
+          payment.checkoutEnProceso = await hasPendingIzipayCheckout(env, estudianteId, payment.periodoId);
+        }
       }
       return payment;
     };
@@ -209,7 +218,12 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
 
     const handlePublicOfferings = ({ request }: { request: Request }) =>
       publicData(request, async () => {
-        const catalog = await getOfferingsCatalog(env.DB, { planId: publicOfferingPlan(new URL(request.url)) });
+        const period = await getCurrentOrLatestPeriod(env.DB);
+        if (period?.estado !== 'ACTIVO') return { periodo: period, courses: [], sections: [] };
+        const catalog = await getOfferingsCatalog(env.DB, {
+          periodoId: period.id,
+          planId: publicOfferingPlan(new URL(request.url)),
+        });
         return {
           ...catalog,
           courses: catalog.courses.map((course) => ({
@@ -457,9 +471,26 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
       return jsonResponse({ ok: true, order: created.order, checkout: created.checkout }, 201);
     });
 
+    appRouter.post('/api/payments/izipay/checkout', async ({ request, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ESTUDIANTE' || claims.estudianteId === null) {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso reservado a estudiantes.');
+      }
+      const result = await startIzipayCheckout(env, {
+        estudianteId: claims.estudianteId,
+        usuarioId: claims.sub,
+        clientIp,
+        requestUrl: request.url,
+      });
+      if (!result.ok) return errorResponse(result.status, result.code, result.message);
+      return jsonResponse({ ok: true, checkout: result.checkout }, 201);
+    });
+
     appRouter.post('/api/payments/izipay/result', async ({ request, clientIp }) => {
       const simulator = env.IZIPAY_MODE?.toUpperCase() === 'SIMULATOR';
-      if (!env.IZIPAY_HASH_KEY) {
+      const hashKey = env.IZIPAY_HASH_KEY?.trim();
+      if (!hashKey) {
         return errorResponse(503, 'PAGO_NO_CONFIGURADO', 'Falta configurar la verificación de pagos.');
       }
       const raw = (await readJsonBody(request)) as Record<string, unknown> | null;
@@ -513,9 +544,10 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
         status,
         signature,
         signedPayload,
-        hashKey: env.IZIPAY_HASH_KEY,
+        hashKey,
         mode: env.IZIPAY_MODE,
-        expectedMerchantCode: env.IZIPAY_MERCHANT_CODE,
+        expectedMerchantCode: env.IZIPAY_MERCHANT_CODE?.trim(),
+        requireIssuedCheckout: Boolean(getIzipayCheckoutConfig(env)),
         clientIp,
       });
       if (!result.ok) {
@@ -1092,6 +1124,7 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
       if (!res.ok) {
         return errorResponse(res.status, res.code, res.message);
       }
+      sharedCache.clearAll();
       return jsonResponse({ ok: true, window: res });
     });
 

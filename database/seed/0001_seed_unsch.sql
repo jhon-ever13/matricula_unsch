@@ -34,9 +34,9 @@ INSERT OR IGNORE INTO cursos (id, codigo, nombre, horas_teoria, horas_practica, 
   (14, 'AD-202', 'Contabilidad Gerencial', 2, 2, 0, 1);
 
 -- 4. Cursos dentro de Planes de Estudio (Series UNSCH 100-700)
-INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, ciclo, serie, paridad_semestre, creditos, tipo) VALUES
-  (13, 2, 13, 3, 200, 'IMPAR', 4, 'OBLIGATORIO'),
-  (14, 2, 14, 4, 200, 'PAR',   4, 'OBLIGATORIO');
+INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, ciclo, serie, paridad_semestre, creditos, tipo, ubicacion_confirmada) VALUES
+  (13, 2, 13, 3, 200, 'IMPAR', 4, 'OBLIGATORIO', 0),
+  (14, 2, 14, 4, 200, 'PAR',   4, 'OBLIGATORIO', 0);
 
 -- 6. Secciones del Periodo 2025-I (id = 2) aisladas por Escuela Profesional
 INSERT OR IGNORE INTO secciones (id, curso_id, periodo_id, escuela_id, codigo_seccion, docente, aula, capacidad_maxima, vacantes_ocupadas, activa) VALUES

@@ -17,9 +17,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+          cache: npm
 
-      - name: Check module boundaries & Cloudflare Workers compatibility (RNF-09)
-        run: npm run check:boundaries
+      - name: Install locked dependencies
+        run: npm ci
 
       - name: Reset and verify SQLite D1 schema + seed
         run: npm run db:reset
@@ -27,15 +28,25 @@ jobs:
       - name: Run unit & integration tests (Node native runner)
         run: npm test
 
-      - name: Install dependencies & build frontend/API
-        run: |
-          npm install
-          npm run build
+      - name: Build frontend and API
+        run: npm run build
+
+      - name: Install Chrome for Playwright
+        run: npx playwright install --with-deps chrome
+
+      - name: Run browser tests against the release build
+        run: npm run test:e2e
+
+      - name: Verify the Worker bundle without publishing
+        run: npm run cf:dry-run
 
   deploy-cloudflare:
     needs: quality-and-tests
     if: github.ref == 'refs/heads/main' && vars.ENABLE_CLOUDFLARE_DEPLOY == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: matricula-unsch-production
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -44,18 +55,21 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+          cache: npm
 
       - name: Install & Build
         run: |
-          npm install
+          npm ci
           npm run build
 
-      - name: Apply D1 remote migrations & deploy Worker + Static Assets
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: apps/api
-          command: |
-            d1 migrations apply matricula-unsch-db --env production --remote
-            deploy --env production
+      - name: Apply production D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run cf:d1:migrate:remote
+
+      - name: Publish the Worker and Static Assets to production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy:cf -w @unsch/api

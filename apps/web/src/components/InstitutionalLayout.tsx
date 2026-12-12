@@ -148,7 +148,7 @@ export function InstitutionalLayout({ children }: { children: React.ReactNode })
               </span>
               <span className="font-caption text-caption text-on-surface-variant flex items-center gap-1.5">
                 <span className="inline-block w-2 h-2 rounded-full bg-state-success animate-pulse" />
-                Portal Académico • Semestre 2025-I • Primum Vivere Deinde Philosophari
+                Portal académico de demostración
               </span>
             </div>
           </Link>
@@ -262,7 +262,7 @@ export function InstitutionalLayout({ children }: { children: React.ReactNode })
                 Normativa y Arquitectura
               </span>
               <span className="font-body-sm text-body-sm text-on-surface-variant">
-                Reglamento de Matrícula 2025
+                Reglamento de matrícula
               </span>
               <span className="font-body-sm text-body-sm text-on-surface-variant">
                 Arquitectura Modular SDD + D1
@@ -272,23 +272,14 @@ export function InstitutionalLayout({ children }: { children: React.ReactNode })
               </span>
             </div>
             <div className="flex flex-col gap-space-sm">
-              <span className="font-label-md text-label-md text-on-surface font-semibold">
-                Periodo Vigente
-              </span>
-              <div className="p-space-sm bg-surface-container rounded-lg border border-surface-border">
-                <span className="font-label-sm text-label-sm font-semibold text-secondary-container bg-primary px-space-xs py-0.5 rounded">
-                  ACTIVO
-                </span>
-                <p className="font-body-sm text-body-sm text-on-surface mt-space-xs font-semibold">
-                  Semestre Académico 2025-I
-                </p>
-                <p className="font-caption text-caption text-on-surface-variant">Ayacucho, Perú</p>
-              </div>
+              <a href="/#cronograma" className="font-label-md text-label-md font-semibold text-primary">
+                Cronograma de matrícula
+              </a>
             </div>
           </div>
           <div className="mt-space-lg pt-space-md border-t border-surface-border flex flex-col sm:flex-row justify-between items-center gap-space-sm">
             <span className="font-caption text-caption text-on-surface-variant">
-              © 2025 Prototipo Académico UNSCH — Arquitectura de Software.
+              Prototipo académico UNSCH · Arquitectura de Software
             </span>
             <span className="font-caption text-caption text-on-surface-variant">
               Demostración académica con datos sintéticos (no conecta a sistemas reales).

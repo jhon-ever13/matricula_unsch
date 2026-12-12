@@ -3,23 +3,95 @@ import { Link } from 'react-router-dom';
 import { apiClient } from '../api/client.ts';
 import { StudentProcessStepper, UnschShield } from '../components/InstitutionalLayout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
-import type { PaymentStatus } from '../shared.ts';
+import type { IzipayCheckoutSession, PaymentStatus } from '../shared.ts';
+
+interface IzipaySdk {
+  LoadForm(options: { authorization: string; keyRSA: string; callbackResponse: (result: unknown) => void }): void | Promise<void>;
+}
+
+type IzipayConstructor = new (options: { config: IzipayCheckoutSession['config'] }) => IzipaySdk;
+const sandboxScript = 'https://sandbox-checkout.izipay.pe/payments/v1/js/index.js';
+let loadingIzipay: Promise<IzipayConstructor> | null = null;
+
+function loadIzipaySdk(): Promise<IzipayConstructor> {
+  const checkoutWindow = window as Window & { Izipay?: IzipayConstructor };
+  if (checkoutWindow.Izipay) return Promise.resolve(checkoutWindow.Izipay);
+  loadingIzipay ??= new Promise<IzipayConstructor>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = sandboxScript;
+    const fail = () => {
+      script.remove();
+      reject(new Error('No se pudo cargar el formulario de Izipay.'));
+    };
+    script.onerror = fail;
+    script.onload = () => {
+      if (checkoutWindow.Izipay) resolve(checkoutWindow.Izipay);
+      else fail();
+    };
+    document.head.append(script);
+  }).catch((error: unknown) => {
+    loadingIzipay = null;
+    throw error;
+  });
+  return loadingIzipay;
+}
 
 export function PaymentsPage() {
   const { payment, refreshSession } = useAuth();
   const [updating, setUpdating] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   const handleSimulate = async (estado: PaymentStatus, pasarela?: string) => {
     setUpdating(true);
     setFeedback(null);
+    setPaymentError(null);
     try {
       await apiClient.simulatePayment(estado, pasarela);
       await refreshSession();
       setFeedback(`Estado de pago actualizado a ${estado}.`);
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'Error al simular pago.');
+      setPaymentError(err instanceof Error ? err.message : 'Error al simular pago.');
     } finally {
+      setUpdating(false);
+    }
+  };
+
+  const consultPayment = async () => {
+    setPaymentError(null);
+    await refreshSession();
+  };
+
+  const startCheckout = async () => {
+    setUpdating(true);
+    setFeedback(null);
+    setPaymentError(null);
+    try {
+      const Izipay = await loadIzipaySdk();
+      const { checkout } = await apiClient.startIzipayCheckout();
+      const form = new Izipay({ config: checkout.config });
+      await form.LoadForm({
+        authorization: checkout.authorization,
+        keyRSA: checkout.keyRSA,
+        callbackResponse: (result) => {
+          void (async () => {
+            try {
+              if (result && typeof result === 'object' && 'payloadHttp' in result && 'signature' in result &&
+                typeof result.payloadHttp === 'string' && typeof result.signature === 'string') {
+                await apiClient.submitIzipayResult({ payloadHttp: result.payloadHttp, signature: result.signature });
+              }
+            } catch {
+              setFeedback('Consulta el estado mientras Izipay confirma la operación.');
+            } finally {
+              await refreshSession();
+            }
+          })();
+        },
+      });
+    } catch (error) {
+      setPaymentError(error instanceof Error ? error.message : 'No se pudo abrir el formulario de Izipay.');
+    } finally {
+      await refreshSession();
       setUpdating(false);
     }
   };
@@ -84,10 +156,11 @@ export function PaymentsPage() {
           </div>
 
           {feedback && (
-            <div className="mt-4 p-3 rounded-lg bg-unsch-success-bg text-state-success text-sm font-semibold">
+            <div role="status" className="mt-4 p-3 rounded-lg bg-surface-container-low text-text-main text-sm">
               {feedback}
             </div>
           )}
+          {paymentError && <p role="alert" className="mt-4 text-sm text-state-danger">{paymentError}</p>}
 
           {payment?.simulacionDisponible ? <div className="mt-6 pt-4 border-t border-surface-border">
             <p className="font-label-md font-bold text-text-main mb-2">
@@ -120,7 +193,29 @@ export function PaymentsPage() {
                 Simular RECHAZADO
               </button>
             </div>
-          </div> : <button type="button" className="mt-4 text-sm underline" onClick={() => void refreshSession()}>Consultar estado del pago</button>}
+          </div> : (
+            <div className="mt-6 flex flex-col items-start gap-3 border-t border-surface-border pt-4">
+              {payment?.izipayDisponible && payment.estado !== 'APROBADO' && (
+                <>
+                  <p className="text-sm text-text-muted">
+                    {payment.checkoutEnProceso
+                      ? 'Tu orden está en proceso. Consulta su estado antes de iniciar otro pago.'
+                      : 'Izipay Sandbox · Usa los datos de prueba del comercio.'}
+                  </p>
+                  <button
+                    type="button"
+                    className="rounded-lg bg-primary-container px-4 py-2 text-sm font-bold text-on-primary disabled:opacity-50"
+                    disabled={updating || payment.checkoutEnProceso}
+                    onClick={() => void startCheckout()}
+                  >
+                    {updating ? 'Abriendo Izipay…' : 'Pagar con Izipay'}
+                  </button>
+                </>
+              )}
+              {payment && !payment.izipayDisponible && <p className="text-sm text-text-muted">Izipay Sandbox aún no está configurado.</p>}
+              <button type="button" className="text-sm underline" onClick={() => void consultPayment()}>Consultar estado del pago</button>
+            </div>
+          )}
 
           {payment?.estado === 'APROBADO' && (
             <div className="mt-5 flex justify-end">

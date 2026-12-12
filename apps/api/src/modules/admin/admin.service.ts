@@ -109,11 +109,12 @@ export async function getAdminOverview(
     courseParams.push(selectedPlanId);
   }
   if (selectedSerie && selectedSerie > 0) {
-    courseWhere.push('pc.serie = ?');
+    courseWhere.push('pc.serie = ? AND pc.ubicacion_confirmada = 1');
     courseParams.push(selectedSerie);
   }
 
-  const courseSql = `SELECT c.id, c.codigo, COALESCE(pc.nombre_asignatura, c.nombre) AS nombre,
+  const courseSql = `SELECT c.id, COALESCE(pc.sigla_fuente, c.codigo) AS codigo,
+                            COALESCE(pc.nombre_asignatura, c.nombre) AS nombre, pc.ubicacion_confirmada,
                             pc.creditos, pc.ciclo, pc.serie, pc.paridad_semestre, pc.tipo,
                             pc.area_curricular, pc.es_no_exonerable, pc.creditos_requisito, pc.plan_id
                      FROM cursos c
@@ -127,6 +128,7 @@ export async function getAdminOverview(
     id: number;
     codigo: string;
     nombre: string;
+    ubicacion_confirmada: number;
     creditos: number;
     ciclo: number;
     serie: CourseSeries;
@@ -197,9 +199,10 @@ export async function getAdminOverview(
       codigo: r.codigo,
       nombre: r.nombre,
       creditos: r.creditos,
-      ciclo: r.ciclo,
-      serie: r.serie,
-      paridadSemestre: r.paridad_semestre,
+      ciclo: r.ubicacion_confirmada === 1 ? r.ciclo : null,
+      serie: r.ubicacion_confirmada === 1 ? r.serie : null,
+      paridadSemestre: r.ubicacion_confirmada === 1 ? r.paridad_semestre : null,
+      ubicacionConfirmada: r.ubicacion_confirmada === 1,
       tipo: r.tipo,
       areaCurricular: r.area_curricular,
       esNoExonerable: r.es_no_exonerable === 1,
@@ -362,14 +365,15 @@ export async function createSectionAdmin(
          FROM plan_cursos pc
          JOIN planes_estudio pe ON pe.id = pc.plan_id
          JOIN programas p ON p.id = pe.programa_id
-         WHERE pc.curso_id = ? AND pe.activo = 1 AND (? IS NULL OR p.escuela_id = ?)
+         WHERE pc.curso_id = ? AND pe.activo = 1 AND pc.ubicacion_confirmada = 1
+           AND (? IS NULL OR p.escuela_id = ?)
          ORDER BY pe.id
          LIMIT 1`,
       )
       .bind(params.input.cursoId, params.input.escuelaId ?? null, params.input.escuelaId ?? null)
       .first<{ escuela_id: number }>();
   if (!owner) {
-    return { ok: false, status: 422, code: 'CURSO_FUERA_DE_MALLA', message: 'El curso debe pertenecer a una malla vigente de la escuela.' };
+    return { ok: false, status: 422, code: 'CURSO_FUERA_DE_MALLA', message: 'El curso debe pertenecer a una malla vigente de la escuela y tener semestre confirmado.' };
   }
   const escuelaId = owner.escuela_id;
 
@@ -1017,7 +1021,7 @@ export async function createPolicyAdmin(
  */
 export function inferPeriodParity(periodCode: string): SemesterParity {
   const upper = periodCode.trim().toUpperCase();
-  if (upper.endsWith('-II') || upper.endsWith('-2') || upper.endsWith('PAR')) {
+  if (/(?:^|[-\s])(?:II|2|PAR)$/.test(upper)) {
     return 'PAR';
   }
   return 'IMPAR';
@@ -1086,7 +1090,7 @@ export async function listOfferBlocksAdmin(
  * RN-11 & RN-12 / CU-08 (CA-13, CA-14):
  * Prepara de forma idempotente un bloque de oferta por escuela/plan/series creando grupos A y B
  * con horarios y capacidades iniciales independientes, validando:
- * - Ingresantes (serie 100): exactamente 6 cursos de primer ciclo sin electivos; requiere publicacion expresa en semestre par.
+ * - Ingresantes (serie 100): obligatorios de primer ciclo según su malla; requiere publicación expresa en semestre par.
  * - Series superiores (200..700): obligatorios de la paridad + hasta 2 electivos maximo por serie y malla.
  */
 export async function prepareOfferBlockAdmin(
@@ -1199,7 +1203,7 @@ export async function prepareOfferBlockAdmin(
           ok: false,
           status: 422,
           code: 'INGRESANTE_SIN_ELECTIVOS',
-          message: 'Los ingresantes de Serie 100 solo cursan los seis cursos obligatorios de primer ciclo, sin electivos (RN-11).',
+          message: 'Los ingresantes de Serie 100 solo cursan los obligatorios de primer ciclo de su malla (RN-11).',
         };
       }
 
@@ -1208,18 +1212,19 @@ export async function prepareOfferBlockAdmin(
           `SELECT pc.curso_id, c.codigo
            FROM plan_cursos pc
            JOIN cursos c ON c.id = pc.curso_id
-           WHERE pc.plan_id = ? AND pc.ciclo = 1 AND pc.serie = 100 AND pc.tipo = 'OBLIGATORIO' AND c.activo = 1
+           WHERE pc.plan_id = ? AND pc.ciclo = 1 AND pc.serie = 100 AND pc.tipo = 'OBLIGATORIO'
+             AND pc.ubicacion_confirmada = 1 AND c.activo = 1
            ORDER BY pc.id ASC`,
         )
         .bind(params.planId)
         .all<{ curso_id: number; codigo: string }>();
 
-      if (firstCycleRes.results.length !== 6) {
+      if (firstCycleRes.results.length === 0) {
         return {
           ok: false,
           status: 422,
           code: 'CURSOS_PRIMER_CICLO_INVALIDOS',
-          message: 'El plan debe tener exactamente seis cursos obligatorios activos de primer ciclo.',
+          message: 'El plan debe tener cursos obligatorios activos y confirmados de primer ciclo.',
         };
       }
       for (const r of firstCycleRes.results) {
@@ -1244,7 +1249,8 @@ export async function prepareOfferBlockAdmin(
         `SELECT pc.curso_id, c.codigo
          FROM plan_cursos pc
          JOIN cursos c ON c.id = pc.curso_id
-         WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'OBLIGATORIO' AND c.activo = 1
+         WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'OBLIGATORIO'
+           AND pc.ubicacion_confirmada = 1 AND c.activo = 1
          ORDER BY pc.id ASC`,
       )
       .bind(params.planId, serie, paridad)
@@ -1262,7 +1268,8 @@ export async function prepareOfferBlockAdmin(
           `SELECT pc.curso_id, c.codigo
            FROM plan_cursos pc
            JOIN cursos c ON c.id = pc.curso_id
-           WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'ELECTIVO' AND c.activo = 1 AND pc.curso_id IN (${placeholders})`,
+           WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'ELECTIVO'
+             AND pc.ubicacion_confirmada = 1 AND c.activo = 1 AND pc.curso_id IN (${placeholders})`,
         )
         .bind(params.planId, serie, paridad, ...requestedElectives)
         .all<{ curso_id: number; codigo: string }>();
@@ -1276,7 +1283,8 @@ export async function prepareOfferBlockAdmin(
           `SELECT pc.curso_id, c.codigo
            FROM plan_cursos pc
            JOIN cursos c ON c.id = pc.curso_id
-           WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'ELECTIVO' AND c.activo = 1
+           WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'ELECTIVO'
+             AND pc.ubicacion_confirmada = 1 AND c.activo = 1
            ORDER BY pc.id ASC
            LIMIT 2`,
         )
@@ -1525,7 +1533,8 @@ export async function publishOfferBlocksAdmin(
               `SELECT pc.curso_id, c.codigo
                FROM plan_cursos pc
                JOIN cursos c ON c.id = pc.curso_id
-               WHERE pc.plan_id = ? AND pc.ciclo = 1 AND pc.serie = 100 AND pc.tipo = 'OBLIGATORIO' AND c.activo = 1
+               WHERE pc.plan_id = ? AND pc.ciclo = 1 AND pc.serie = 100 AND pc.tipo = 'OBLIGATORIO'
+                 AND pc.ubicacion_confirmada = 1 AND c.activo = 1
                ORDER BY pc.id ASC`,
             )
             .bind(params.planId)
@@ -1535,13 +1544,13 @@ export async function publishOfferBlocksAdmin(
               `SELECT pc.curso_id, c.codigo
                FROM plan_cursos pc
                JOIN cursos c ON c.id = pc.curso_id
-               WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'OBLIGATORIO'`,
+               WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ? AND pc.tipo = 'OBLIGATORIO'
+                 AND pc.ubicacion_confirmada = 1 AND c.activo = 1`,
             )
             .bind(params.planId, serie, blk.paridad_semestre)
             .all<{ curso_id: number; codigo: string }>();
 
-    if ((cohorte === 'INGRESANTE' && requiredCoursesRes.results.length !== 6) ||
-      (!requiredCoursesRes.results.length && !electivosIds.length)) {
+    if (!requiredCoursesRes.results.length && !electivosIds.length) {
       return { ok: false, status: 422, code: 'BLOQUE_INCOMPLETO', message: 'La composición del bloque no cumple los requisitos del periodo.' };
     }
     if (electivosIds.length) {
@@ -1549,7 +1558,7 @@ export async function publishOfferBlocksAdmin(
       const valid = await db.prepare(
         `SELECT COUNT(*) AS total FROM plan_cursos pc JOIN cursos c ON c.id = pc.curso_id
          WHERE pc.plan_id = ? AND pc.serie = ? AND pc.paridad_semestre = ?
-           AND pc.tipo = 'ELECTIVO' AND c.activo = 1 AND pc.curso_id IN (${placeholders})`,
+           AND pc.tipo = 'ELECTIVO' AND pc.ubicacion_confirmada = 1 AND c.activo = 1 AND pc.curso_id IN (${placeholders})`,
       ).bind(params.planId, serie, blk.paridad_semestre, ...electivosIds).first<{ total: number }>();
       if (serie < 200 || valid?.total !== electivosIds.length) {
         return { ok: false, status: 422, code: 'ELECTIVOS_INVALIDOS', message: 'El bloque contiene electivos ajenos a su malla o paridad.' };

@@ -7,8 +7,10 @@ const state = {
   user: null,
   profile: null,
   payment: null,
+  startingPayment: false,
   receipt: null,
-  portalStats: null,
+  portal: null,
+  portalError: false,
   courses: [],
   offerReason: null,
   draftVersion: null,
@@ -19,14 +21,15 @@ const state = {
   activeTab: 'pregrado',
   serviceSearch: '',
   showPass: false,
-  loginIdentifier: '27220452',
-  loginPassword: 'Unsch2025!',
+  loginIdentifier: '',
+  loginPassword: '',
   adminOverview: null,
   admFacultadId: 1,
   admEscuelaId: 1,
   admPlanId: null,
   admSerieFilter: null,
   admCourseSearch: '',
+  admCourseParity: 'TODOS',
   admSecSelectedCursoId: null,
   admActiveTab: 'secciones',
   admTurns: {
@@ -64,6 +67,63 @@ async function api(path, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.message || 'Error en la solicitud.'), { status: res.status, code: data.code, details: data.details });
   return data;
+}
+
+let loadingIzipay = null;
+function loadIzipaySdk() {
+  if (window.Izipay) return Promise.resolve(window.Izipay);
+  loadingIzipay ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://sandbox-checkout.izipay.pe/payments/v1/js/index.js';
+    const fail = () => {
+      script.remove();
+      reject(new Error('No se pudo cargar el formulario de Izipay.'));
+    };
+    script.onerror = fail;
+    script.onload = () => window.Izipay ? resolve(window.Izipay) : fail();
+    document.head.append(script);
+  }).catch((error) => {
+    loadingIzipay = null;
+    throw error;
+  });
+  return loadingIzipay;
+}
+
+async function openIzipayCheckout() {
+  state.startingPayment = true;
+  state.flashSuccess = null;
+  state.flashError = null;
+  render();
+  try {
+    const Izipay = await loadIzipaySdk();
+    const { checkout } = await api('/api/payments/izipay/checkout', { method: 'POST' });
+    const form = new Izipay({ config: checkout.config });
+    await form.LoadForm({
+      authorization: checkout.authorization,
+      keyRSA: checkout.keyRSA,
+      callbackResponse: async (result) => {
+        try {
+          if (typeof result?.payloadHttp === 'string' && typeof result?.signature === 'string') {
+            await api('/api/payments/izipay/result', {
+              method: 'POST',
+              body: JSON.stringify({ payloadHttp: result.payloadHttp, signature: result.signature }),
+            });
+          }
+        } catch {
+          state.flashSuccess = 'Consulta el estado mientras Izipay confirma la operación.';
+        } finally {
+          await loadSession();
+          if (state.route === '/pagos') render();
+        }
+      },
+    });
+  } catch (error) {
+    state.flashError = error instanceof Error ? error.message : 'No se pudo abrir el formulario de Izipay.';
+  } finally {
+    await loadSession();
+    state.startingPayment = false;
+    if (state.route === '/pagos') render();
+  }
 }
 
 async function loadAdminWindows() {
@@ -185,16 +245,19 @@ async function loadSession() {
 
 async function loadRouteData() {
   await loadSession();
-  if (state.route === '/') {
-    try {
-      const res = await api('/api/public/portal');
-      state.portalStats = res.data.estadisticas;
-    } catch { /* ignore */ }
-  }
   if (!state.user && state.route !== '/') {
     state.route = '/';
     window.history.replaceState({}, '', '/');
-    return;
+  }
+  if (state.route === '/') {
+    try {
+      const res = await api('/api/public/portal');
+      state.portal = res.data;
+      state.portalError = false;
+    } catch {
+      state.portal = null;
+      state.portalError = true;
+    }
   }
   if (state.route === '/matricula' && state.user?.rol === 'ESTUDIANTE') {
     const res = await api('/api/offerings');
@@ -229,11 +292,9 @@ async function loadRouteData() {
     if (res.data.filtros?.facultadId) state.admFacultadId = res.data.filtros.facultadId;
     if (res.data.filtros?.escuelaId) state.admEscuelaId = res.data.filtros.escuelaId;
     if (res.data.filtros?.planId) state.admPlanId = res.data.filtros.planId;
-    if (
-      res.data.cursos?.length > 0 &&
-      !res.data.cursos.some((c) => c.id === state.admSecSelectedCursoId)
-    ) {
-      state.admSecSelectedCursoId = res.data.cursos[0].id;
+    const sectionCourses = res.data.cursos.filter((course) => course.ubicacionConfirmada);
+    if (!sectionCourses.some((course) => course.id === state.admSecSelectedCursoId)) {
+      state.admSecSelectedCursoId = sectionCourses[0]?.id ?? null;
     }
     if (state.admActiveTab === 'turnos' && !state.admTurns.saving) await loadAdminWindows();
   }
@@ -304,7 +365,7 @@ function renderHeader() {
           </span>
           <span class="text-[11px] text-on-surface-variant flex items-center gap-1.5">
             <span class="inline-block w-2 h-2 rounded-full bg-unsch-success animate-pulse"></span>
-            Portal Académico • Semestre 2025-I • Primum Vivere Deinde Philosophari
+            Portal académico de demostración
           </span>
         </div>
       </a>
@@ -439,20 +500,21 @@ function renderScheduleGrid(sections, conflictIds = new Set()) {
 }
 
 function renderPortal() {
+  const { portal, portalError } = state;
+  const period = portal?.periodo;
+  const periodStatus = period?.estado === 'ACTIVO' ? 'Periodo activo' : period?.estado === 'CERRADO' ? 'Periodo cerrado'
+    : period ? 'Periodo en preparación' : 'Sin periodo publicado';
+  const conditions = { REGULAR: 'Regular', TERCIO_SUPERIOR: 'Tercio superior', OBSERVADO: 'Observado' };
+  const limaDateTime = new Intl.DateTimeFormat('es-PE', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima', hourCycle: 'h23',
+  });
   const quickModules = [
-    { name: 'Matrícula 2025-I', icon: 'assignment_turned_in', route: '/matricula', featured: true },
+    { name: 'Matrícula', icon: 'assignment_turned_in', route: '/matricula', featured: true },
     { name: 'Mi Ficha', icon: 'badge', route: '/estudiante' },
     { name: 'Pagos', icon: 'payments', route: '/pagos' },
     { name: 'Constancia', icon: 'verified', route: '/constancia' },
     { name: 'Panel OTI', icon: 'admin_panel_settings', route: '/admin' },
     { name: 'Aula Virtual', icon: 'laptop_chromebook' },
-  ];
-
-  const demoAccounts = [
-    { id: '27220452', label: 'Regular (27)', code: '27220452', badge: '22 cr.', icon: 'school' },
-    { id: '27200108', label: 'Tercio Sup.', code: '27200108', badge: '26 cr.', icon: 'workspace_premium' },
-    { id: '27220890', label: 'Pago Pend.', code: '27220890', badge: 'Simular', icon: 'payments' },
-    { id: 'admin.oti', label: 'Admin OTI', code: 'admin.oti', badge: 'OTI', icon: 'admin_panel_settings' },
   ];
 
   return `
@@ -463,24 +525,20 @@ function renderPortal() {
       <div class="flex flex-col gap-1.5">
         <div class="inline-flex items-center gap-2 self-start px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-secondary-fixed">
           <span class="w-2 h-2 rounded-full bg-secondary-container animate-pulse"></span>
-          <span>Semestre 2025-I • Fase Regular</span>
+          <span>${period ? esc(`Semestre ${period.codigo} · ${period.fase}`) : 'Demostración académica'}</span>
         </div>
         <h1 class="text-2xl lg:text-3xl font-bold tracking-tight m-0">
           Portal de Matrícula y Servicios Académicos
         </h1>
       </div>
 
-      <div class="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 self-start md:self-center">
+      ${period?.estado === 'ACTIVO' ? `<div class="inline-flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 self-start md:self-center">
         <span class="material-symbols-outlined text-secondary-fixed text-[24px]">verified</span>
         <div class="flex flex-col leading-tight">
-          <span class="text-xs font-bold text-white">Sistema Operativo</span>
-          <span class="text-[11px] text-white/80 tabular-nums">${
-            state.portalStats
-              ? `${state.portalStats.totalSecciones} secciones • ${state.portalStats.vacantesDisponibles} cupos`
-              : 'UNSCH • Ayacucho'
-          }</span>
+          <span class="text-xs font-bold text-white">Oferta académica</span>
+          <span class="text-[11px] text-white/80 tabular-nums">${portal.estadisticas.totalSecciones} secciones · ${portal.estadisticas.vacantesDisponibles} cupos</span>
         </div>
-      </div>
+      </div>` : ''}
     </div>
   </section>
 
@@ -518,18 +576,17 @@ function renderPortal() {
                     <label class="text-xs text-on-surface font-semibold" for="unsch-user">Código / Usuario</label>
                     <div class="relative flex items-center">
                       <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">badge</span>
-                      <input id="unsch-user" type="text" value="${esc(state.loginIdentifier)}" required placeholder="Ej. 27220452" class="w-full h-10 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
+                      <input id="unsch-user" type="text" value="${esc(state.loginIdentifier)}" required autocomplete="username" class="w-full h-10 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
                     </div>
                   </div>
 
                   <div class="flex flex-col gap-1">
                     <div class="flex items-center justify-between">
                       <label class="text-xs text-on-surface font-semibold" for="unsch-pass">Contraseña</label>
-                      <span class="text-[11px] text-text-muted">Demo: Unsch2025!</span>
                     </div>
                     <div class="relative flex items-center">
                       <span class="material-symbols-outlined absolute left-3 text-on-surface-variant text-[18px] pointer-events-none">lock</span>
-                      <input id="unsch-pass" type="${state.showPass ? 'text' : 'password'}" value="${esc(state.loginPassword)}" required placeholder="••••••••" class="w-full h-10 pl-9 pr-9 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
+                      <input id="unsch-pass" type="${state.showPass ? 'text' : 'password'}" value="${esc(state.loginPassword)}" required autocomplete="current-password" placeholder="••••••••" class="w-full h-10 pl-9 pr-9 rounded-lg bg-surface-container-low border border-surface-border text-on-surface text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-primary-container" />
                       <button id="togglePassBtn" type="button" aria-label="Mostrar u ocultar contraseña" class="absolute right-2.5 text-on-surface-variant hover:text-on-surface">
                         <span class="material-symbols-outlined text-[18px]">${state.showPass ? 'visibility_off' : 'visibility'}</span>
                       </button>
@@ -541,22 +598,7 @@ function renderPortal() {
                     <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
                   </button>
 
-                  <div class="pt-3 border-t border-surface-border">
-                    <div class="text-[11px] text-text-muted font-bold uppercase tracking-wider mb-2">Acceso rápido demo</div>
-                    <div class="grid grid-cols-2 gap-2">
-                      ${demoAccounts
-                        .map(
-                          (a) => `<button type="button" data-quick-login="${a.id}" class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-lg bg-surface-container-low hover:bg-primary-container hover:text-white border border-surface-border text-left transition-colors group">
-                            <div class="flex items-center gap-1.5 min-w-0">
-                              <span class="material-symbols-outlined text-[16px] text-primary group-hover:text-secondary-fixed">${a.icon}</span>
-                              <span class="text-xs font-semibold truncate">${a.label}</span>
-                            </div>
-                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 text-primary group-hover:bg-white/20 group-hover:text-white">${a.badge}</span>
-                          </button>`,
-                        )
-                        .join('')}
-                    </div>
-                  </div>
+                  <p class="text-xs text-text-muted">Demostración académica. Usa una cuenta de prueba.</p>
                 </form>`
           }
         </div>
@@ -572,10 +614,12 @@ function renderPortal() {
             </div>
             <div>
               <div class="flex items-center gap-2">
-                <span class="text-base font-bold">Matrícula en Línea 2025-I</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] bg-secondary-container text-on-secondary-container font-bold">ACTIVO</span>
+                <span class="text-base font-bold">Matrícula en línea${period ? ` · ${esc(period.codigo)}` : ''}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] bg-secondary-container text-on-secondary-container font-bold">
+                  ${portalError ? 'Periodo no disponible' : portal ? periodStatus : 'Consultando periodo…'}
+                </span>
               </div>
-              <span class="text-xs text-white/80">Selección de cursos, horario sin cruces y constancia oficial.</span>
+              <span class="text-xs text-white/80">Selección de cursos, horario y constancia de demostración.</span>
             </div>
           </div>
           <button type="button" data-nav="${state.user ? (state.user.rol === 'ADMIN' ? '/admin' : '/matricula') : '/'}" class="px-4 py-2 rounded-lg bg-secondary-container hover:bg-gold-light text-on-secondary-container font-bold text-xs whitespace-nowrap transition-colors flex items-center gap-1 self-start sm:self-auto">
@@ -609,36 +653,24 @@ function renderPortal() {
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-sm font-bold text-text-main m-0 flex items-center gap-1.5">
               <span class="material-symbols-outlined text-[18px] text-primary">calendar_month</span>
-              Turnos 2025-I
+              Turnos de matrícula${period ? ` · ${esc(period.codigo)}` : ''}
             </h2>
-            <span class="text-[11px] font-semibold text-text-muted">Horario: 08:00 – 23:59 h</span>
+            <span class="text-[11px] font-semibold text-text-muted">Hora de Lima</span>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div class="p-3 rounded-lg bg-surface-container-low border border-surface-border">
-              <div class="flex items-center justify-between text-[10px] font-bold mb-1">
-                <span class="text-secondary">EXCELENCIA</span>
-                <span class="text-state-success">Finalizado</span>
-              </div>
-              <div class="text-xs font-bold text-text-main">17 – 18 Marzo</div>
-              <div class="text-[11px] text-text-muted">Hasta 26 créditos</div>
-            </div>
-            <div class="p-3 rounded-lg bg-primary/5 border border-primary/30">
-              <div class="flex items-center justify-between text-[10px] font-bold mb-1">
-                <span class="text-primary">REGULARES</span>
-                <span class="text-primary">● En curso</span>
-              </div>
-              <div class="text-xs font-bold text-primary">19 – 22 Marzo</div>
-              <div class="text-[11px] text-text-muted">Hasta 22 créditos</div>
-            </div>
-            <div class="p-3 rounded-lg bg-surface-container-low border border-surface-border">
-              <div class="flex items-center justify-between text-[10px] font-bold mb-1">
-                <span class="text-text-muted">RECTIFICACIÓN</span>
-                <span class="text-text-muted">Próximo</span>
-              </div>
-              <div class="text-xs font-bold text-text-main">24 – 26 Marzo</div>
-              <div class="text-[11px] text-text-muted">Casos especiales</div>
-            </div>
-          </div>
+          ${portal?.turnos.length ? `<ul class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            ${portal.turnos.map((turn) => `<li class="rounded-lg border border-surface-border bg-surface-container-low p-3">
+              <h3 class="text-sm font-bold text-text-main">
+                ${turn.cohorte === 'INGRESANTE' ? 'Ingresantes' : 'Regulares'} · ${esc(conditions[turn.condicionAcademica])}
+              </h3>
+              <p class="mt-1 text-xs text-text-muted">
+                Inicio <time datetime="${esc(turn.inicioIso)}">${esc(limaDateTime.format(new Date(turn.inicioIso)))}</time>
+              </p>
+              <p class="text-xs text-text-muted">
+                Cierre <time datetime="${esc(turn.cierreIso)}">${esc(limaDateTime.format(new Date(turn.cierreIso)))}</time>
+              </p>
+            </li>`).join('')}
+          </ul>` : `<p class="text-sm text-text-muted" role="status">${portalError ? 'No se pudo consultar el cronograma.'
+            : portal ? 'Todavía no hay turnos publicados.' : 'Cargando cronograma…'}</p>`}
         </div>
 
         <!-- Pie discreto de soporte y prototipo -->
@@ -1003,6 +1035,7 @@ function renderPayments() {
       </div>
 
       ${state.flashSuccess ? `<div class="mt-4 p-3 rounded-lg bg-unsch-success-bg border border-unsch-success text-state-success text-sm font-semibold">${esc(state.flashSuccess)}</div>` : ''}
+      ${state.flashError ? `<p role="alert" class="mt-4 text-sm text-state-danger">${esc(state.flashError)}</p>` : ''}
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5 text-sm">
         <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Concepto</div><div class="font-semibold">${esc(pay?.concepto || 'Derecho de matrícula')}</div></div>
@@ -1018,7 +1051,19 @@ function renderPayments() {
           <button type="button" data-sim-pay="PENDIENTE" class="px-4 py-2 rounded-lg bg-unsch-amber text-white text-xs font-bold">Simular PENDIENTE</button>
           <button type="button" data-sim-pay="RECHAZADO" class="px-4 py-2 rounded-lg bg-unsch-alert text-white text-xs font-bold">Simular RECHAZADO</button>
         </div>
-      </div>` : '<button type="button" class="mt-4 text-sm underline" data-nav="/pagos">Consultar estado del pago</button>'}
+      </div>` : `<div class="mt-4 flex flex-col items-start gap-3 border-t border-surface-border pt-4">
+        ${pay?.izipayDisponible && pay.estado !== 'APROBADO' ? `
+          <p class="text-sm text-text-muted">${pay.checkoutEnProceso
+            ? 'Tu orden está en proceso. Consulta su estado antes de iniciar otro pago.'
+            : 'Izipay Sandbox · Usa los datos de prueba del comercio.'}</p>
+          <button type="button" id="startIzipayCheckoutBtn"
+            class="rounded-lg bg-primary-container px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+            ${pay.checkoutEnProceso || state.startingPayment ? 'disabled' : ''}>
+            ${state.startingPayment ? 'Abriendo Izipay…' : 'Pagar con Izipay'}
+          </button>` : ''}
+        ${pay && !pay.izipayDisponible ? '<p class="text-sm text-text-muted">Izipay Sandbox aún no está configurado.</p>' : ''}
+        <button type="button" class="text-sm underline" data-nav="/pagos">Consultar estado del pago</button>
+      </div>`}
 
       ${
         pay?.estado === 'APROBADO'
@@ -1217,9 +1262,11 @@ function renderAdmin() {
   const allowedSeries = [100, 200, 300, 400, 500, 600, 700].filter((s) => s <= maxSerie);
   const totalEscuelas = ov.facultades.reduce((acc, f) => acc + f.escuelas.length, 0);
   const admCourseQ = state.admCourseSearch.trim().toLowerCase();
-  const visiblePlanCourses = ov.cursos.filter(
-    (c) => !admCourseQ || `${c.codigo} ${c.nombre}`.toLowerCase().includes(admCourseQ),
-  );
+  const visiblePlanCourses = ov.cursos.filter((course) => {
+    const placement = course.ubicacionConfirmada ? course.paridadSemestre : 'PENDIENTE';
+    return (state.admCourseParity === 'TODOS' || state.admCourseParity === placement)
+      && `${course.codigo} ${course.nombre}`.toLowerCase().includes(admCourseQ);
+  });
   const totalPlans = ov.facultades.reduce(
     (acc, f) => acc + f.escuelas.reduce((a2, e) => a2 + (e.planes?.length || 1), 0),
     0,
@@ -1465,7 +1512,8 @@ function renderAdmin() {
                 <div class="md:col-span-2">
                   <label class="text-[11px] font-bold text-text-muted block mb-1">Asignatura del Plan</label>
                   <select id="admSecCurso" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-medium">
-                    ${ov.cursos.map((c) => `<option value="${c.id}" ${c.id === state.admSecSelectedCursoId ? 'selected' : ''}>${esc(c.codigo)} (S-${c.serie}) — ${esc(c.nombre)}</option>`).join('')}
+                    ${state.admSecSelectedCursoId === null ? '<option value="">No hay asignaturas con semestre confirmado</option>' : ''}
+                    ${ov.cursos.filter((c) => c.ubicacionConfirmada).map((c) => `<option value="${c.id}" ${c.id === state.admSecSelectedCursoId ? 'selected' : ''}>${esc(c.codigo)} (S-${c.serie} · ${esc(c.paridadSemestre)}) — ${esc(c.nombre)}</option>`).join('')}
                   </select>
                 </div>
                 <div>
@@ -1504,7 +1552,7 @@ function renderAdmin() {
                   </select>
                 </div>
                 <div class="md:col-span-2 flex items-end">
-                  <button type="submit" ${ov.cursos.length === 0 ? 'disabled' : ''} class="w-full h-10 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-50 text-white text-sm font-bold shadow-sm transition-colors">Publicar Sección en Oferta</button>
+                  <button type="submit" ${state.admSecSelectedCursoId === null ? 'disabled' : ''} class="w-full h-10 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-50 text-white text-sm font-bold shadow-sm transition-colors">Publicar Sección en Oferta</button>
                 </div>
               </div>
             </form>
@@ -1519,7 +1567,7 @@ function renderAdmin() {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 class="text-base font-bold text-text-main m-0">Apertura Conjunta por Bloque — ${esc(curSchool?.nombre || '')}</h2>
-                <p class="text-xs text-text-muted m-0">RN-10 a RN-12: Prepara grupos A y B sin duplicados (6 cursos en Serie 100 ingresantes, hasta 2 electivos por serie superior) y habilita matrícula en una sola transacción.</p>
+                <p class="text-xs text-text-muted m-0">Prepara los grupos A y B del primer ciclo para ingresantes o de las series seleccionadas para regulares.</p>
               </div>
               <span class="px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-bold">${esc(ov.periodo.codigo)}</span>
             </div>
@@ -1528,7 +1576,7 @@ function renderAdmin() {
                 <label class="text-[11px] font-bold text-text-muted block mb-1">Cohorte</label>
                 <select id="admBlockCohorte" class="w-full h-10 px-3 rounded-lg bg-surface-container-low border border-surface-border text-xs font-semibold">
                   <option value="REGULAR">REGULAR (Series por paridad)</option>
-                  <option value="INGRESANTE">INGRESANTE (6 cursos Serie 100)</option>
+                  <option value="INGRESANTE">INGRESANTE (primer ciclo de su malla)</option>
                 </select>
               </div>
               <div>
@@ -1571,9 +1619,15 @@ function renderAdmin() {
                 <h2 class="text-base font-bold text-text-main m-0">Plan de Estudios Oficial (${ov.cursos.length} asignaturas)</h2>
                 <p class="text-xs text-text-muted m-0">${esc(curPlanInfo?.programaNombre || curSchool?.nombre || '')} • Plan ${esc(curPlanInfo?.planCodigo || curSchool?.planCodigo || '')}</p>
               </div>
-              <div class="relative w-full sm:w-72 flex items-center">
-                <span class="material-symbols-outlined absolute left-3 text-text-muted text-[18px]">search</span>
-                <input id="admCourseSearch" type="text" placeholder="Buscar código o asignatura..." value="${esc(state.admCourseSearch)}" class="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs" />
+              <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                <select id="admCourseParity" aria-label="Semestre del plan" class="h-9 rounded-lg bg-surface-container-low border border-surface-border px-3 text-xs">
+                  ${Object.entries({ TODOS: 'Todos los semestres', IMPAR: 'Impar', PAR: 'Par', PENDIENTE: 'Sin confirmar' })
+                    .map(([value, label]) => `<option value="${value}" ${state.admCourseParity === value ? 'selected' : ''}>${label}</option>`).join('')}
+                </select>
+                <div class="relative w-full sm:w-64 flex items-center">
+                  <span class="material-symbols-outlined absolute left-3 text-text-muted text-[18px]">search</span>
+                  <input id="admCourseSearch" type="text" placeholder="Buscar código o asignatura..." value="${esc(state.admCourseSearch)}" class="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-low border border-surface-border text-xs" />
+                </div>
               </div>
             </div>
             <div class="max-h-[460px] overflow-y-auto border border-surface-border rounded-xl">
@@ -1582,7 +1636,7 @@ function renderAdmin() {
                   <tr>
                     <th class="py-2.5 px-3">Código</th>
                     <th class="py-2.5 px-3">Asignatura</th>
-                    <th class="py-2.5 px-3">Serie / Ciclo</th>
+                    <th class="py-2.5 px-3">Serie / Semestre / Ciclo</th>
                     <th class="py-2.5 px-3 text-center">Créd.</th>
                     <th class="py-2.5 px-3">Tipo</th>
                     <th class="py-2.5 px-3 text-right">Acción</th>
@@ -1597,11 +1651,11 @@ function renderAdmin() {
                             (c) => `<tr class="border-b border-surface-border/60 hover:bg-surface-container-low/40">
                               <td class="py-2.5 px-3 font-bold text-primary tabular-nums">${esc(c.codigo)}</td>
                               <td class="py-2.5 px-3 font-medium text-text-main">${esc(c.nombre)}</td>
-                              <td class="py-2.5 px-3 tabular-nums"><span class="px-2 py-0.5 rounded-full bg-surface-container-low font-semibold">S-${c.serie} • C${c.ciclo}</span></td>
+                              <td class="py-2.5 px-3 tabular-nums"><span class="px-2 py-0.5 rounded-full bg-surface-container-low font-semibold">${c.ubicacionConfirmada ? `S-${c.serie} · ${esc(c.paridadSemestre)} · C${c.ciclo}` : 'Sin semestre confirmado'}</span></td>
                               <td class="py-2.5 px-3 text-center font-bold tabular-nums">${c.creditos}</td>
                               <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-surface-container-low font-semibold">${esc(c.tipo)}</span></td>
                               <td class="py-2.5 px-3 text-right">
-                                <button type="button" data-pick-course="${c.id}" class="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-white font-bold transition-colors">Abrir Sección</button>
+                                <button type="button" data-pick-course="${c.id}" ${c.ubicacionConfirmada ? '' : 'disabled'} class="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-white font-bold transition-colors disabled:opacity-50">Abrir Sección</button>
                               </td>
                             </tr>`,
                           )
@@ -1697,21 +1751,16 @@ function renderFooter() {
         </div>
         <div class="flex flex-col gap-1.5 text-xs text-on-surface-variant">
           <span class="text-sm text-on-surface font-semibold">Normativa y Arquitectura</span>
-          <span>Reglamento de Matrícula 2025</span>
+          <span>Reglamento de matrícula</span>
           <span>Arquitectura Modular SDD + D1</span>
           <span>Control Atómico de Vacantes</span>
         </div>
         <div class="flex flex-col gap-2">
-          <span class="text-sm text-on-surface font-semibold">Periodo Vigente</span>
-          <div class="p-3 bg-surface-container rounded-lg border border-surface-border">
-            <span class="text-[11px] font-bold text-secondary-container bg-primary px-1.5 py-0.5 rounded">ACTIVO</span>
-            <p class="text-xs font-semibold text-on-surface m-0 mt-1">Semestre Académico 2025-I</p>
-            <p class="text-[11px] text-on-surface-variant m-0">Ayacucho, Perú</p>
-          </div>
+          <a href="/#cronograma" class="text-sm text-primary font-semibold">Cronograma de matrícula</a>
         </div>
       </div>
       <div class="mt-6 pt-4 border-t border-surface-border flex flex-col sm:flex-row justify-between items-center gap-2 text-[11px] text-on-surface-variant">
-        <span>© 2025 Prototipo Académico UNSCH — Arquitectura de Software.</span>
+        <span>Prototipo académico UNSCH · Arquitectura de Software</span>
         <span>Demostración académica con datos sintéticos (no conecta a sistemas reales).</span>
       </div>
     </div>
@@ -1727,6 +1776,9 @@ async function performLogin(identifier, password) {
       body: JSON.stringify({ identifier, password }),
     });
     state.token = res.token;
+    state.loginIdentifier = '';
+    state.loginPassword = '';
+    state.showPass = false;
     localStorage.setItem(TOKEN_KEY, res.token);
     navigate(res.user.rol === 'ADMIN' ? '/admin' : '/estudiante');
   } catch (err) {
@@ -1780,14 +1832,6 @@ function render() {
     });
   });
 
-  const googleBtn = document.getElementById('googleDemoBtn');
-  if (googleBtn) {
-    googleBtn.addEventListener('click', () => {
-      state.infoNotice = 'En modo demostración académica, utiliza tus credenciales de prueba o los botones de acceso rápido.';
-      render();
-    });
-  }
-
   const togglePassBtn = document.getElementById('togglePassBtn');
   if (togglePassBtn) {
     togglePassBtn.addEventListener('click', () => {
@@ -1827,23 +1871,6 @@ function render() {
       await performLogin(identifier, password);
     });
   }
-
-  document.querySelectorAll('[data-demo]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.loginIdentifier = btn.getAttribute('data-demo');
-      state.loginPassword = 'Unsch2025!';
-      render();
-    });
-  });
-
-  document.querySelectorAll('[data-quick-login]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-quick-login');
-      state.loginIdentifier = id;
-      state.loginPassword = 'Unsch2025!';
-      await performLogin(id, 'Unsch2025!');
-    });
-  });
 
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1961,6 +1988,7 @@ function render() {
     });
   }
 
+  document.getElementById('startIzipayCheckoutBtn')?.addEventListener('click', () => void openIzipayCheckout());
   document.querySelectorAll('[data-sim-pay]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const estado = btn.getAttribute('data-sim-pay');
@@ -2037,6 +2065,15 @@ function render() {
       render();
     });
   }
+  document.getElementById('admCourseParity')?.addEventListener('change', (event) => {
+    state.admCourseParity = event.currentTarget.value;
+    if (state.admCourseParity === 'PENDIENTE' && state.admSerieFilter !== null) {
+      state.admSerieFilter = null;
+      void loadRouteData().then(render);
+    } else {
+      render();
+    }
+  });
 
   const admSecCursoSel = document.getElementById('admSecCurso');
   if (admSecCursoSel) {
@@ -2269,7 +2306,7 @@ function render() {
             ],
           }),
         });
-        state.flashSuccess = 'Sección y horario publicados en la oferta 2025-I.';
+        state.flashSuccess = 'Sección y horario registrados.';
         await loadRouteData();
         render();
       } catch (err) {

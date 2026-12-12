@@ -50,13 +50,13 @@ npm run dev:quick
 Cuando estés en tu terminal local con acceso a npm:
 
 ```bash
-# Instalar dependencias del monorepo
-npm install
+# Instalar las versiones registradas en package-lock.json
+npm ci
 
 # Verificar tipos TypeScript y compilar Frontend React + API
 npm run build
 
-# Ejecutar pruebas End-to-End con Playwright (Chrome local, 8 escenarios)
+# Ejecutar los flujos de navegador con Playwright (Chrome local)
 npm run test:e2e
 
 # Ejecutar prueba de carga y carrera de última vacante con k6 (25 VUs vs 5 cupos)
@@ -65,21 +65,14 @@ npm run test:load
 
 ---
 
-## Conexión Final a Cloudflare (Workers + D1 + Static Assets)
+## Publicación de la demostración en Cloudflare
 
-Cuando decidas conectar tu cuenta de Cloudflare:
+La demostración usa un Worker y una base D1 de staging, con datos sintéticos y pagos en Izipay Sandbox. La guía de despliegue indica cómo crear los recursos, configurar los secretos, cargar los datos de prueba en staging y verificar la URL publicada. [Guía de Cloudflare](docs/cloudflare-deploy.md)
+
+Para comprobar el paquete de publicación desde el repositorio, ejecuta:
 
 ```bash
-npx wrangler login
-npx wrangler d1 create matricula-unsch-db
-# Copia el database_id generado en apps/api/wrangler.jsonc
-
-npx wrangler d1 migrations apply matricula-unsch-db --remote
-npx wrangler d1 execute matricula-unsch-db --remote --file=database/seed/0001_seed_unsch.sql
-
-cd apps/api
-npx wrangler secret put JWT_SECRET
-cd ../..
+npm ci
 npm run build
-npm run deploy:cf -w @unsch/api
+npm run cf:dry-run
 ```

@@ -172,8 +172,10 @@ export function validateCreateCourseInput(body: unknown): ParseResult<CreateCour
   const horasTeoria = Number(body.horasTeoria ?? 2);
   const horasPractica = Number(body.horasPractica ?? 2);
   const horasLaboratorio = Number(body.horasLaboratorio ?? 0);
-  const rawPlanId = body.planId !== undefined ? Number(body.planId) : 1;
-  const planId = Number.isInteger(rawPlanId) && rawPlanId > 0 ? rawPlanId : 1;
+  const planId = body.planId !== undefined ? Number(body.planId) : 1;
+  if (!Number.isSafeInteger(planId) || planId <= 0) {
+    return { ok: false, error: 'Selecciona un plan de estudios válido.' };
+  }
 
   if (codigo.length < 3 || nombre.length < 3) {
     return { ok: false, error: 'Código y nombre del curso son obligatorios (mín. 3 caracteres).' };
@@ -185,6 +187,10 @@ export function validateCreateCourseInput(body: unknown): ParseResult<CreateCour
   let serie: CourseSeries;
   let paridadSemestre: SemesterParity;
   let ciclo: number;
+  const requestedParity = body.paridadSemestre;
+  if (requestedParity !== undefined && requestedParity !== 'PAR' && requestedParity !== 'IMPAR') {
+    return { ok: false, error: 'La paridad debe ser PAR o IMPAR.' };
+  }
 
   if (body.serie !== undefined) {
     const rawSerie = Number(body.serie);
@@ -192,8 +198,15 @@ export function validateCreateCourseInput(body: unknown): ParseResult<CreateCour
       return { ok: false, error: 'Serie permitida: 100, 200, 300, 400, 500, 600 o 700.' };
     }
     serie = rawSerie as CourseSeries;
-    paridadSemestre = body.paridadSemestre === 'PAR' ? 'PAR' : 'IMPAR';
+    const rawCiclo = Number(body.ciclo);
+    if (requestedParity === undefined && (!Number.isInteger(rawCiclo) || rawCiclo < 1 || rawCiclo > 14)) {
+      return { ok: false, error: 'Indica el ciclo o el semestre par o impar de la serie.' };
+    }
+    paridadSemestre = requestedParity ?? cycleToSeries(rawCiclo).paridad;
     ciclo = seriesToCycle(serie, paridadSemestre);
+    if (body.ciclo !== undefined && rawCiclo !== ciclo) {
+      return { ok: false, error: 'El ciclo no coincide con la serie y el semestre indicados.' };
+    }
   } else {
     const rawCiclo = Number(body.ciclo);
     if (!Number.isInteger(rawCiclo) || rawCiclo < 1 || rawCiclo > 14) {
@@ -203,6 +216,9 @@ export function validateCreateCourseInput(body: unknown): ParseResult<CreateCour
     const derived = cycleToSeries(ciclo);
     serie = derived.serie;
     paridadSemestre = derived.paridad;
+    if (requestedParity !== undefined && requestedParity !== paridadSemestre) {
+      return { ok: false, error: 'El semestre indicado no coincide con el ciclo.' };
+    }
   }
 
   return {

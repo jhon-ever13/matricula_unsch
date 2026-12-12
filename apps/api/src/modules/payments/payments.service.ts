@@ -214,6 +214,10 @@ function mapOrderRow(row: PaymentOrderRow): PaymentOrderRecord {
 
 export const DEFAULT_IZIPAY_SANDBOX_MERCHANT = '4001834';
 
+export function newIzipayOrderNumber(): string {
+  return `MAT${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+}
+
 export function buildIzipaySignatureMessage(params: {
   orderNumber: string;
   transactionId: string;
@@ -261,8 +265,9 @@ export async function createPaymentOrder(
       : 'SIMULATOR';
   const merchantCode = params.merchantCode || DEFAULT_IZIPAY_SANDBOX_MERCHANT;
   const publicKey = params.publicKey ?? '';
-  const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
-  const orderNumber = `ORD-${period.codigo}-${params.estudianteId}-${suffix}`;
+  const orderNumber = ambiente === 'IZIPAY_SANDBOX'
+    ? newIzipayOrderNumber()
+    : `ORD-${period.codigo}-${params.estudianteId}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
   await db
     .prepare(
@@ -346,6 +351,7 @@ export async function processIzipayResult(
     hashKey?: string;
     mode?: string;
     expectedMerchantCode?: string;
+    requireIssuedCheckout?: boolean;
     clientIp: string;
   },
 ): Promise<
@@ -442,7 +448,12 @@ export async function processIzipayResult(
     };
   }
 
-  // Idempotencia: un resultado duplicado conserva el estado APROBADO ya consolidado (SDD §5 / CU-03 5.A)
+  if ((orderRow.transaccion_id !== null && orderRow.transaccion_id !== params.transactionId) ||
+    (params.requireIssuedCheckout && orderRow.transaccion_id === null)) {
+    return { ok: false, status: 409, code: 'TRANSACCION_INCONSISTENTE', message: 'El resultado corresponde a otra transacción.' };
+  }
+
+  // Idempotencia: un resultado duplicado conserva el estado ya consolidado.
   if (orderRow.estado !== 'PENDIENTE') {
     const payment = await getPaymentForStudent(db, orderRow.estudiante_id, orderRow.periodo_id);
     return {
@@ -459,17 +470,12 @@ export async function processIzipayResult(
   let indeterminate = false;
   if (['AUTHORIZED', 'PAID', 'APROBADO', '00'].includes(normalized)) {
     nextStatus = 'APROBADO';
-  } else if (['DECLINED', 'REFUSED', 'RECHAZADO', 'FAILED'].includes(normalized) ||
-    (params.signedPayload && !['021', 'COMMUNICATION_ERROR'].includes(normalized))) {
+  } else if (['DECLINED', 'REFUSED', 'RECHAZADO', 'FAILED', '05', '51', '54', 'RS', 'RP'].includes(normalized)) {
     nextStatus = 'RECHAZADO';
   } else {
     // CU-03 4.F: 021, COMMUNICATION_ERROR o desenlace indeterminado mantiene PENDIENTE
     nextStatus = 'PENDIENTE';
     indeterminate = true;
-  }
-
-  if (orderRow.transaccion_id && orderRow.transaccion_id !== params.transactionId) {
-    return { ok: false, status: 409, code: 'TRANSACCION_INCONSISTENTE', message: 'El resultado corresponde a otra transacción.' };
   }
 
   await getPaymentForStudent(db, orderRow.estudiante_id, orderRow.periodo_id);

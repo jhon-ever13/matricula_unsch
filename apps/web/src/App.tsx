@@ -1,14 +1,16 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { InstitutionalLayout } from './components/InstitutionalLayout.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
-import { AdminDashboardPage } from './pages/AdminDashboardPage.tsx';
 import { EnrollmentReceiptPage } from './pages/EnrollmentReceiptPage.tsx';
 import { EnrollmentWorkspacePage } from './pages/EnrollmentWorkspacePage.tsx';
 import { PaymentsPage } from './pages/PaymentsPage.tsx';
 import { PortalLoginPage } from './pages/PortalLoginPage.tsx';
 import { StudentDashboardPage } from './pages/StudentDashboardPage.tsx';
 import type { Role } from './shared.ts';
+
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage.tsx')
+  .then((module) => ({ default: module.AdminDashboardPage })));
 
 function RequireRole({
   roles,
@@ -75,7 +77,9 @@ export function App() {
               path="/admin"
               element={
                 <RequireRole roles={['ADMIN']}>
-                  <AdminDashboardPage />
+                  <Suspense fallback={<p role="status" className="mx-auto max-w-7xl p-6">Cargando panel de administración…</p>}>
+                    <AdminDashboardPage />
+                  </Suspense>
                 </RequireRole>
               }
             />
