@@ -29,6 +29,7 @@ export function AdminDashboardPage() {
   const [planId, setPlanId] = useState<number | null>(null);
   const [serieFilter, setSerieFilter] = useState<number | null>(null);
   const [planCourseSearch, setPlanCourseSearch] = useState('');
+  const [savingCycle, setSavingCycle] = useState(false);
   const [planParity, setPlanParity] = useState<SemesterParity | 'TODOS' | 'PENDIENTE'>('TODOS');
 
   const [secCursoId, setSecCursoId] = useState(4);
@@ -1070,7 +1071,7 @@ export function AdminDashboardPage() {
                   </tr>
                 ) : (
                   visiblePlanCourses.map((c) => (
-                    <tr key={c.id} className="border-b border-surface-border/60 hover:bg-surface-container-low/40">
+                    <tr key={`${c.planId}-${c.id}`} className="border-b border-surface-border/60 hover:bg-surface-container-low/40">
                       <td className="py-2.5 px-3 font-bold text-primary tabular-nums">{c.codigo}</td>
                       <td className="py-2.5 px-3 font-medium text-text-main">{c.nombre}</td>
                       <td className="py-2.5 px-3 tabular-nums">
@@ -1085,9 +1086,37 @@ export function AdminDashboardPage() {
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <button
+                        {!c.ubicacionConfirmada ? (
+                          <form className="flex gap-2 justify-end" onSubmit={async (event) => {
+                            event.preventDefault();
+                            const ciclo = Number(new FormData(event.currentTarget).get('ciclo'));
+                            if (!window.confirm(`¿Confirmar el ciclo ${ciclo} de ${c.codigo} · ${c.nombre} en ${currentPlanInfo?.programaNombre} según el plan oficial? Esta acción no se puede repetir.`)) return;
+                            setSavingCycle(true);
+                            setMessage(null);
+                            setErrorMsg(null);
+                            try {
+                              await apiClient.confirmCourseCycle({ planId: c.planId, cursoId: c.id, ciclo });
+                              setMessage(`${c.codigo} · ${c.nombre} pasó al ciclo ${ciclo}.`);
+                              await loadData();
+                            } catch (err) {
+                              setErrorMsg(err instanceof Error ? err.message : 'No se pudo confirmar el ciclo.');
+                            } finally {
+                              setSavingCycle(false);
+                            }
+                          }}>
+                            <select name="ciclo" aria-label={`Ciclo de ${c.nombre}`} required defaultValue=""
+                              className="rounded-lg border border-surface-border p-1">
+                              <option value="" disabled>Elegir ciclo</option>
+                              {allowedSeries.flatMap((serie) => ['IMPAR', 'PAR'].map((parity, i) => {
+                                const cycle = serie / 50 - 1 + i;
+                                return <option key={cycle} value={cycle}>C{cycle} · S-{serie} · {parity}</option>;
+                              }))}
+                            </select>
+                            <button disabled={loading || savingCycle || c.planId !== planId}
+                              className="rounded-lg bg-primary text-on-primary px-3 py-1 font-bold disabled:opacity-50">Confirmar ciclo</button>
+                          </form>
+                        ) : <button
                           type="button"
-                          disabled={!c.ubicacionConfirmada}
                           onClick={() => {
                             setSecCursoId(c.id);
                             setActiveTab('secciones');
@@ -1095,7 +1124,7 @@ export function AdminDashboardPage() {
                           className="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-on-primary font-bold transition-colors disabled:opacity-50"
                         >
                           Abrir Sección
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))

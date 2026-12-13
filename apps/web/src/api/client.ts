@@ -241,6 +241,12 @@ export const apiClient = {
     );
   },
 
+  confirmCourseCycle: (payload: { planId: number; cursoId: number; ciclo: number }) =>
+    requestJson<{ ok: true }>('/api/admin/courses/confirm-cycle', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   createCourse: (payload: {
     codigo: string;
     nombre: string;

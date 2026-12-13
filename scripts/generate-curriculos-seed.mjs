@@ -756,20 +756,13 @@ function generate() {
   parts.push(`-- 6. Malla Curricular por Plan y Series (${planCourses.length} asignaturas en 39 planes)`);
   parts.push(
     formatInsertChunks(
-      'INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, ciclo, serie, paridad_semestre, creditos, tipo, area_curricular, es_no_exonerable, creditos_requisito) VALUES',
+      'INSERT OR IGNORE INTO plan_cursos (id, plan_id, curso_id, nombre_asignatura, ciclo, serie, paridad_semestre, creditos, tipo, area_curricular, es_no_exonerable, creditos_requisito, ubicacion_confirmada, sigla_fuente) VALUES',
       planCourses.map(
         (pc) =>
-          `  (${pc.id}, ${pc.planId}, ${pc.cursoId}, ${sqlStr(pc.nombreAsignatura)}, ${pc.ciclo}, ${pc.serie}, ${sqlStr(pc.paridad)}, ${pc.creditos}, ${sqlStr(pc.tipo)}, ${sqlStr(pc.areaCurricular)}, ${pc.esNoExonerable}, ${pc.creditosRequisito})`,
+          `  (${pc.id}, ${pc.planId}, ${pc.cursoId}, ${sqlStr(pc.nombreAsignatura)}, ${pc.ciclo}, ${pc.serie}, ${sqlStr(pc.paridad)}, ${pc.creditos}, ${sqlStr(pc.tipo)}, ${sqlStr(pc.areaCurricular)}, ${pc.esNoExonerable}, ${pc.creditosRequisito}, ${pc.ubicacionConfirmada ? 1 : 0}, ${pc.siglaFuente ? sqlStr(pc.siglaFuente) : 'NULL'})`,
       ),
     ),
   );
-  for (const pc of planCourses.filter((course) => !course.ubicacionConfirmada || course.siglaFuente)) {
-    const expectedCode = sqlStr(pc.codigo);
-    parts.push(
-      `UPDATE plan_cursos SET ubicacion_confirmada = ${pc.ubicacionConfirmada ? 1 : 0}, sigla_fuente = ${pc.siglaFuente ? sqlStr(pc.siglaFuente) : 'NULL'}` +
-      ` WHERE plan_id = ${pc.planId} AND curso_id = (SELECT id FROM cursos WHERE codigo = ${expectedCode});`,
-    );
-  }
   parts.push('');
 
   if (planDegreeUpdates.length > 0) {

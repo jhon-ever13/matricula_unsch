@@ -91,6 +91,15 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
     await expect(network).toContainText('S-400 · PAR · C8');
     await parity.selectOption('IMPAR');
     await expect(network).toHaveCount(0);
+    await page.getByTestId('admin-school-select').selectOption('3');
+    await parity.selectOption('PENDIENTE');
+    const pending = page.getByRole('row').filter({ hasText: 'IN-181' });
+    await pending.getByRole('combobox').selectOption('4');
+    page.once('dialog', dialog => dialog.accept());
+    await pending.getByRole('button', { name: 'Confirmar ciclo' }).click();
+    await expect(pending).toHaveCount(0);
+    await parity.selectOption('PAR');
+    await expect(pending).toContainText('S-200 · PAR · C4');
   });
 
   test('Abre el Checkout Sandbox y actualiza Pagos tras el resultado validado', async ({ page }) => {

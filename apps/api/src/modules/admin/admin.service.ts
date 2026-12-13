@@ -11,7 +11,7 @@ import type {
   PaymentStatus,
   SemesterParity,
 } from '../../shared.ts';
-import { isSeriesAllowedInSchool } from '../../shared.ts';
+import { cycleToSeries, isSeriesAllowedInSchool } from '../../shared.ts';
 import { recordAudit } from '../audit/audit.service.ts';
 import type { SelectiveCacheService } from '../cache/cache.service.ts';
 import {
@@ -226,6 +226,44 @@ export async function getAdminOverview(
     })),
     auditoria,
   };
+}
+
+export async function confirmCourseCycle(
+  db: D1Database,
+  cache: SelectiveCacheService,
+  params: { planId: number; cursoId: number; ciclo: number; usuarioId: number; clientIp: string },
+) {
+  const { planId, cursoId, ciclo, usuarioId, clientIp } = params;
+  const row = await db.prepare(
+    `SELECT pc.id, e.serie_maxima FROM plan_cursos pc
+     JOIN cursos c ON c.id = pc.curso_id AND c.activo = 1
+     JOIN planes_estudio pe ON pe.id = pc.plan_id
+     JOIN programas p ON p.id = pe.programa_id
+     JOIN escuelas e ON e.id = p.escuela_id
+     WHERE pc.plan_id = ? AND pc.curso_id = ?`,
+  ).bind(planId, cursoId).first<{ id: number; serie_maxima: number }>();
+  if (!row) {
+    return { ok: false, status: 404, code: 'CURSO_FUERA_DE_MALLA', message: 'Asignatura ausente del plan.' } as const;
+  }
+  if (ciclo > (row.serie_maxima / 100) * 2) {
+    return { ok: false, status: 400, code: 'CICLO_INVALIDO', message: 'El ciclo supera la duración de la escuela.' } as const;
+  }
+  const { serie, paridad: paridadSemestre } = cycleToSeries(ciclo);
+  const placement = { planId, cursoId, ciclo, serie, paridadSemestre };
+  // Auditar solo si esta transacción resolvió el pendiente.
+  const [update] = await db.batch([
+    db.prepare(`UPDATE plan_cursos SET ciclo = ?, serie = ?, paridad_semestre = ?, ubicacion_confirmada = 1
+                WHERE id = ? AND plan_id = ? AND curso_id = ? AND ubicacion_confirmada = 0`)
+      .bind(ciclo, serie, paridadSemestre, row.id, planId, cursoId),
+    db.prepare(`INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+                SELECT ?, 'CONFIRMAR_CICLO', 'plan_cursos', ?, 'EXITO', ?, ? WHERE changes() = 1`)
+      .bind(usuarioId, String(row.id), JSON.stringify(placement), clientIp),
+  ]);
+  if (!update?.meta.changes) {
+    return { ok: false, status: 409, code: 'CICLO_CONFIRMADO', message: 'El curso ya tiene ciclo. Actualiza el panel.' } as const;
+  }
+  cache.invalidateOfferingsCache();
+  return { ok: true, ...placement } as const;
 }
 
 export async function createCourseAdmin(

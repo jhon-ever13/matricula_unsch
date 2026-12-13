@@ -6,6 +6,12 @@ Prototipo funcional del proceso de matrícula universitaria en línea para el cu
 
 ---
 
+## Confirmar ciclos pendientes
+
+En **Panel Administrador → Plan de Estudios**, selecciona la escuela y el plan. Filtra por **Sin confirmar** y verifica la asignatura en el plan oficial. Si tiene un ciclo asignado, elígelo y revisa la serie y el semestre antes de pulsar **Confirmar ciclo**. Deja pendientes los requisitos sin ciclo definido.
+
+Solo OTI puede confirmar el ciclo. La acción queda registrada en auditoría y se permite una vez por asignatura y plan. El curso queda disponible para la oferta sin crear secciones nuevas. Volver a cargar la semilla curricular conserva la decisión. El comando `db:reset` recrea la base y elimina los cambios locales.
+
 ## Arquitectura y Documentación SDD
 - Documento maestro SDD: [SDD_Sistema_Matricula_UNSCH.md](file:///d:/matricula_unsch/SDD_Sistema_Matricula_UNSCH.md)
 - SDD de Mejora Base de Datos (9 Facultades, 31 Escuelas, Series 100–700): [SDD_Mejora_Base_Datos_UNSCH.md](file:///d:/matricula_unsch/SDD_Mejora_Base_Datos_UNSCH.md)

@@ -1655,7 +1655,17 @@ function renderAdmin() {
                               <td class="py-2.5 px-3 text-center font-bold tabular-nums">${c.creditos}</td>
                               <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-surface-container-low font-semibold">${esc(c.tipo)}</span></td>
                               <td class="py-2.5 px-3 text-right">
-                                <button type="button" data-pick-course="${c.id}" ${c.ubicacionConfirmada ? '' : 'disabled'} class="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-white font-bold transition-colors disabled:opacity-50">Abrir Sección</button>
+                                ${c.ubicacionConfirmada ? `<button type="button" data-pick-course="${c.id}" class="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary-container hover:text-white font-bold transition-colors">Abrir Sección</button>` :
+                                  `<form data-cycle-course="${c.id}" data-plan="${c.planId}" data-label="${esc(c.codigo + ' · ' + c.nombre + ' en ' + curPlanInfo?.programaNombre)}" class="flex gap-2 justify-end">
+                                    <select name="ciclo" aria-label="Ciclo de ${esc(c.nombre)}" required class="rounded-lg border border-surface-border p-1">
+                                      <option value="" disabled selected>Elegir ciclo</option>
+                                      ${allowedSeries.flatMap((serie) => ['IMPAR', 'PAR'].map((parity, i) => {
+                                        const cycle = serie / 50 - 1 + i;
+                                        return `<option value="${cycle}">C${cycle} · S-${serie} · ${parity}</option>`;
+                                      })).join('')}
+                                    </select>
+                                    <button class="rounded-lg bg-primary text-white px-3 py-1 font-bold">Confirmar ciclo</button>
+                                  </form>`}
                               </td>
                             </tr>`,
                           )
@@ -2151,6 +2161,27 @@ function render() {
       turns.saving = false;
       render();
     }
+  });
+
+  document.querySelectorAll('[data-cycle-course]').forEach((form) => {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const ciclo = Number(new FormData(form).get('ciclo'));
+      const planId = Number(form.dataset.plan);
+      if (planId !== state.admPlanId || !window.confirm(`¿Confirmar el ciclo ${ciclo} de ${form.dataset.label} según el plan oficial? Esta acción no se puede repetir.`)) return;
+      form.querySelector('button').disabled = true;
+      state.flashSuccess = state.flashError = '';
+      try {
+        await api('/api/admin/courses/confirm-cycle', {
+          method: 'POST', body: JSON.stringify({ planId, cursoId: Number(form.dataset.cycleCourse), ciclo }),
+        });
+        state.flashSuccess = `${form.dataset.label} pasó al ciclo ${ciclo}.`;
+        await loadRouteData();
+      } catch (err) {
+        state.flashError = err.message;
+      }
+      render();
+    });
   });
 
   document.querySelectorAll('[data-pick-course]').forEach((btn) => {

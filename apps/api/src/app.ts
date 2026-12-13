@@ -2,6 +2,7 @@ import type { Env } from './db/d1-types.ts';
 import { errorResponse, jsonResponse, readJsonBody, WebRouter } from './lib/router.ts';
 import {
   createCourseAdmin,
+  confirmCourseCycle,
   createPeriodAdmin,
   createPolicyAdmin,
   createSectionAdmin,
@@ -731,6 +732,23 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
         serie: parseIntParam('serie'),
       });
       return jsonResponse({ ok: true, data: overview });
+    });
+
+    appRouter.post('/api/admin/courses/confirm-cycle', async ({ request, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para OTI.');
+      const raw = (await readJsonBody(request)) as Record<string, unknown> | null;
+      const { planId, cursoId, ciclo } = raw ?? {};
+      const positive = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
+      if (!positive(planId) || !positive(cursoId) || !positive(ciclo)) {
+        return errorResponse(400, 'DATOS_INVALIDOS', 'Selecciona un plan, una asignatura y un ciclo válidos.');
+      }
+      const result = await confirmCourseCycle(env.DB, sharedCache, {
+        planId, cursoId, ciclo, usuarioId: claims.sub, clientIp,
+      });
+      if (!result.ok) return errorResponse(result.status, result.code, result.message);
+      return jsonResponse(result);
     });
 
     appRouter.post('/api/admin/courses', async ({ request, clientIp }) => {

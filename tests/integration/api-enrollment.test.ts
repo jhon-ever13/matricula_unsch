@@ -789,6 +789,35 @@ test('Catálogo curricular de las 31 escuelas: serie, paridad, sigla de la fuent
   }
 });
 
+test('OTI confirma una sola vez el ciclo pendiente del plan y conserva la decisión al recargar la semilla', async () => {
+  const { adapter, loginAs, apiRequest, cleanup } = setupTestContext();
+  try {
+    const admin = await loginAs('admin.oti');
+    const student = await loginAs('27220452');
+    const confirm = (token: string, ciclo: number, planId = 3) =>
+      apiRequest('/api/admin/courses/confirm-cycle', {
+        method: 'POST', token, body: { planId, cursoId: 630, ciclo },
+      });
+    assert.equal((await confirm(student, 4)).status, 403);
+    assert.equal((await confirm(admin, 4, 1)).status, 404);
+    assert.equal((await confirm(admin, 1.5)).status, 400);
+    assert.equal((await confirm(admin, 15)).status, 400);
+    await apiRequest('/api/public/schedules?planId=3');
+    assert.equal((await confirm(admin, 4)).status, 200);
+    assert.equal((await confirm(admin, 5)).status, 409);
+    const audit = await adapter.prepare("SELECT detalle_json FROM auditoria WHERE accion = 'CONFIRMAR_CICLO'").all<{detalle_json: string}>();
+    assert.equal(audit.results.length, 1);
+    assert.equal(JSON.parse(audit.results[0]!.detalle_json).ciclo, 4);
+    const catalog = await apiRequest('/api/public/schedules?planId=3');
+    assert.ok(catalog.json.data.courses.some((course: { cursoId: number }) => course.cursoId === 630));
+    await adapter.exec(readFileSync('database/seed/0002_seed_estructura_unsch.sql', 'utf8'));
+    const row = await adapter.prepare('SELECT ciclo, serie, paridad_semestre, ubicacion_confirmada FROM plan_cursos WHERE plan_id = 3 AND curso_id = 630').first();
+    assert.deepEqual(row, { ciclo: 4, serie: 200, paridad_semestre: 'PAR', ubicacion_confirmada: 1 });
+  } finally {
+    cleanup();
+  }
+});
+
 test('Integracion: estructura completa 9 facultades, 31 escuelas y 39 planes UNSCH + series 100-700', async () => {
   const { apiRequest, loginAs, cleanup } = setupTestContext();
   try {
