@@ -13,6 +13,44 @@ import { migrateSqliteDatabase, resetSqliteDatabase } from '../../scripts/db-res
 const TEST_IZIPAY_HASH_KEY = 'clave-sintetica-solo-para-pruebas';
 const TEST_DB_PATH = resolve(process.cwd(), 'database/test-integration.sqlite');
 
+test('PDF de matrícula privado por alumno y etapa, sin consumir cupos por descarga', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const token = await loginAs('27220452');
+    const other = await loginAs('27220890');
+    const admin = await loginAs('admin.oti');
+    const preview = '/api/enrollments/proforma.pdf';
+    const sheet = '/api/enrollments/ficha.pdf';
+    const body = { seccionIds: [2, 4] };
+    const seats = () => adapter.prepare('SELECT SUM(vacantes_ocupadas) AS n FROM secciones').first();
+    const before = await seats();
+    assert.equal((await apiRequest(sheet)).status, 401);
+    assert.equal((await apiRequest(sheet, { token: admin })).status, 403);
+    assert.equal((await apiRequest(preview, { method: 'POST', token, body: { seccionIds: [] } })).status, 400);
+    assert.equal((await apiRequest(preview, { method: 'POST', token, body: { seccionIds: [999999] } })).status, 409);
+    const draft = await apiRequest(preview, { method: 'POST', token, body });
+    assert.equal(draft.headers.get('Content-Type'), 'application/pdf');
+    assert.equal(draft.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(await seats(), before);
+    assert.equal((await apiRequest(sheet, { token })).status, 404);
+    const confirmed = await apiRequest('/api/enrollments/confirm', {
+      method: 'POST', token, body: { ...body, idempotencyKey: 'pdf-matricula-confirmada' },
+    });
+    assert.equal(confirmed.status, 201);
+    const after = await seats();
+    assert.equal((await apiRequest(preview, { method: 'POST', token, body })).status, 409);
+    assert.equal((await apiRequest(sheet + '?estudianteId=1', { token: other })).status, 404);
+    for (let i = 0; i < 2; i++) {
+      const file = await apiRequest(sheet, { token });
+      assert.equal(file.headers.get('Content-Type'), 'application/pdf');
+      assert.equal(file.headers.get('Cache-Control'), 'private, no-store');
+    }
+    assert.deepEqual(await seats(), after);
+  } finally {
+    cleanup();
+  }
+});
+
 function setupTestContext(options: {
   even?: boolean;
   paymentMode?: string;

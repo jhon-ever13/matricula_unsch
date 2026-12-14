@@ -6,6 +6,12 @@ Prototipo funcional del proceso de matrícula universitaria en línea para el cu
 
 ---
 
+## Documentos de matrícula
+
+En **Matricularme**, selecciona al menos una sección y pulsa **Descargar proforma de matrícula (PDF)**. La proforma refleja la selección actual, incluso antes de guardar el borrador. No reserva cupos ni acredita matrícula.
+
+Después de confirmar, abre **Constancia** y pulsa **Descargar ficha de matrícula (PDF)**. La ficha incluye el código de verificación y los datos confirmados. Puedes volver a descargarla durante el periodo vigente. Ambos documentos son de demostración académica.
+
 ## Confirmar ciclos pendientes
 
 En **Panel Administrador → Plan de Estudios**, selecciona la escuela y el plan. Filtra por **Sin confirmar** y verifica la asignatura en el plan oficial. Si tiene un ciclo asignado, elígelo y revisa la serie y el semestre antes de pulsar **Confirmar ciclo**. Deja pendientes los requisitos sin ciclo definido.

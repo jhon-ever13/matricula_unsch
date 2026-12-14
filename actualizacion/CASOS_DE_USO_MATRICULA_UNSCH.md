@@ -250,7 +250,7 @@ Matrícula recupera primero los resultados de idempotencia aplicables. Para inte
 | --- | --- | --- |
 | 1 | Selecciona Ver constancia. | GET /api/enrollments/my-receipt comprueba sesión, titularidad y matrícula confirmada. |
 | 2 | Revisa la ficha de matrícula. | Presenta el código de verificación estable, cursos, secciones, horarios y créditos según los datos confirmados. Identifica la ficha como constancia de demostración. |
-| 3 | Elige Imprimir o Guardar como PDF. | Abre la ficha imprimible o entrega el PDF disponible. La respuesta es privada y conserva la versión confirmada. |
+| 3 | Elige Descargar ficha de matrícula (PDF) o Imprimir. | GET /api/enrollments/ficha.pdf entrega el PDF del titular con la versión confirmada. Imprimir abre el diálogo del navegador. |
 
 #### Alternativas
 

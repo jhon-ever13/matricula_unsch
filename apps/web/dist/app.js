@@ -64,6 +64,7 @@ async function api(path, options = {}) {
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (state.token) headers.set('Authorization', `Bearer ${state.token}`);
   const res = await fetch(path, { ...options, headers });
+  if (res.ok && res.headers.get('Content-Type') === 'application/pdf') return res;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.message || 'Error en la solicitud.'), { status: res.status, code: data.code, details: data.details });
   return data;
@@ -860,7 +861,8 @@ function renderEnrollment() {
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        ${state.receipt ? '' : `<button type="button" id="downloadPdf" data-document="proforma" ${!selectedSections.length || state.offerReason ? 'disabled' : ''} class="px-4 py-2.5 rounded-lg bg-primary text-white text-sm font-bold disabled:opacity-45">Descargar proforma de matrícula (PDF)</button>`}
         <button id="saveDraftBtn" type="button" ${state.receipt || state.offerReason || state.draftVersion === null ? 'disabled' : ''} class="px-3.5 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest disabled:opacity-45 text-text-main text-xs font-bold flex items-center gap-1.5 transition-colors">
           <span class="material-symbols-outlined text-[16px]">bookmark_add</span>
           <span>Guardar borrador</span>
@@ -1092,12 +1094,13 @@ function renderReceipt() {
   <div class="max-w-5xl mx-auto px-4 lg:px-8 py-6 flex flex-col gap-5">
     <div class="no-print flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h1 class="text-xl font-bold text-text-main m-0">Constancia de Matrícula</h1>
+        <h1 class="text-xl font-bold text-text-main m-0">Ficha de matrícula</h1>
         <p class="text-xs text-text-muted m-0">Demostración académica · Semestre ${esc(r.periodoCodigo)}</p>
       </div>
+      ${r.estado === 'CONFIRMADA' ? '<button type="button" id="downloadPdf" data-document="ficha" class="px-4 py-2.5 rounded-lg bg-primary text-white text-sm font-bold">Descargar ficha de matrícula (PDF)</button>' : ''}
       <button type="button" onclick="window.print()" class="px-4 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover text-white text-sm font-bold flex items-center gap-2">
         <span class="material-symbols-outlined text-[18px]">print</span>
-        <span>Imprimir / Guardar PDF</span>
+        <span>Imprimir</span>
       </button>
     </div>
 
@@ -1930,6 +1933,27 @@ function render() {
       }
       render();
     });
+  });
+
+  const downloadPdf = document.getElementById('downloadPdf');
+  downloadPdf?.addEventListener('click', async () => {
+    const kind = downloadPdf.dataset.document;
+    downloadPdf.disabled = true;
+    try {
+      const res = await api(`/api/enrollments/${kind}.pdf`, kind === 'proforma'
+        ? { method: 'POST', body: JSON.stringify({ seccionIds: state.selectedIds }) } : {});
+      if (!(res instanceof Response)) throw new Error('No se pudo generar el PDF.');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await res.blob());
+      link.download = res.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? `${kind}-de-matricula.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch (err) {
+      state.flashError = err.message;
+      render();
+    } finally {
+      downloadPdf.disabled = false;
+    }
   });
 
   const saveDraftBtn = document.getElementById('saveDraftBtn');

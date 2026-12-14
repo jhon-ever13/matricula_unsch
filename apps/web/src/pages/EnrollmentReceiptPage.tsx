@@ -27,6 +27,8 @@ function QrSeal({ code }: { code: string }) {
   );
 }
 
+import { EnrollmentPdfButton } from '../components/EnrollmentPdfButton.tsx';
+
 export function EnrollmentReceiptPage() {
   const { receipt } = useAuth();
 
@@ -69,19 +71,20 @@ export function EnrollmentReceiptPage() {
         <div className="no-print flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-headline-md font-bold text-text-main">
-              Constancia de Matrícula
+              Ficha de matrícula
             </h1>
             <p className="font-body-sm text-text-muted">
               Demostración académica · Semestre {receipt.periodoCodigo}
             </p>
           </div>
+          {receipt.estado === 'CONFIRMADA' && <EnrollmentPdfButton />}
           <button
             type="button"
             onClick={() => window.print()}
             className="px-4 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover text-on-primary font-label-md font-bold flex items-center gap-2"
           >
             <span className="material-symbols-outlined text-[18px]">print</span>
-            <span>Imprimir / Guardar PDF</span>
+            <span>Imprimir</span>
           </button>
         </div>
 

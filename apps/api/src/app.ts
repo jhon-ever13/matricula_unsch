@@ -58,6 +58,7 @@ import {
   validateStudentSelection,
 } from './modules/enrollment/enrollment.service.ts';
 import { dispatchReceiptArchive } from './modules/receipts/receipt-archive.service.ts';
+import { enrollmentPdf } from './modules/receipts/enrollment-pdf.ts';
 import {
   getIzipayCheckoutConfig,
   hasPendingIzipayCheckout,
@@ -643,6 +644,41 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
         },
         result.status,
       );
+    });
+
+    appRouter.post('/api/enrollments/proforma.pdf', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ESTUDIANTE' || claims.estudianteId === null) {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso reservado a estudiantes.');
+      }
+      const parsed = validateSelectionInput(await readJsonBody(request));
+      if (!parsed.ok) return errorResponse(400, 'VALIDACION_SELECCION', parsed.error);
+      const offer = await getStudentOffer(env.DB, claims.estudianteId);
+      if (!offer?.periodo || offer.reasonCode) {
+        return errorResponse(409, 'SIN_OFERTA', offer?.turnReason || 'No hay oferta disponible.');
+      }
+      const items = offer.sections.filter(s => parsed.data.seccionIds.includes(s.id));
+      if (items.length !== parsed.data.seccionIds.length || new Set(items.map(s => s.cursoId)).size !== items.length) {
+        return errorResponse(409, 'SELECCION_INVALIDA', 'Revisa las secciones de tu oferta y elige una por curso.');
+      }
+      if (await getEnrollmentReceiptByStudent(env.DB, claims.estudianteId, offer.periodo.id)) {
+        return errorResponse(409, 'YA_MATRICULADO', 'Ya puedes descargar tu ficha de matrícula.');
+      }
+      return enrollmentPdf({ estudiante: offer.profile, periodoCodigo: offer.periodo.codigo, items });
+    });
+
+    appRouter.get('/api/enrollments/ficha.pdf', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ESTUDIANTE' || claims.estudianteId === null) {
+        return errorResponse(403, 'PROHIBIDO', 'Acceso reservado a estudiantes.');
+      }
+      const receipt = await getEnrollmentReceiptByStudent(env.DB, claims.estudianteId);
+      if (receipt?.estado !== 'CONFIRMADA') {
+        return errorResponse(404, 'SIN_MATRICULA', 'Confirma tu matrícula para descargar la ficha.');
+      }
+      return enrollmentPdf(receipt);
     });
 
     appRouter.get('/api/enrollments/my-receipt', async ({ request }) => {

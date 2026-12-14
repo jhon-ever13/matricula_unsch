@@ -1,9 +1,22 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { PDFDocument } from 'pdf-lib';
 
 test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
   test('Acceso, oferta por paridad, cruce, cupo, confirmación y constancia', async ({
     page,
-  }) => {
+  }, testInfo) => {
+    async function checkPdf(kind: 'Proforma' | 'Ficha') {
+      const pending = page.waitForEvent('download');
+      await page.getByRole('button', { name: new RegExp('Descargar ' + kind, 'i') }).click();
+      const file = await pending;
+      expect(file.suggestedFilename()).toBe(`${kind}-de-matricula-2025-I.pdf`);
+      const path = testInfo.outputPath(file.suggestedFilename());
+      await file.saveAs(path);
+      const pdf = await PDFDocument.load(await readFile(path));
+      expect(pdf.getTitle()).toBe(`${kind} de matrícula`);
+      expect(pdf.getPageCount()).toBe(1);
+    }
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/');
     await expect(page.getByText('Portal de Matrícula y Servicios Académicos')).toBeVisible();
@@ -31,6 +44,8 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
 
     // Escenario 5: Seccion IS-489 B agotada (0/20) bloqueada
     await expect(page.getByTestId('select-section-IS-489-B')).toBeDisabled();
+    await expect(page.getByRole('button', { name: /Descargar proforma/ })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /Descargar ficha/ })).toHaveCount(0);
 
     // Escenario 4: Deteccion de cruce horario al elegir IS-483 A (Lun 09-11) + IS-481 A (Lun 09:30-11:30)
     await page.getByTestId('select-section-IS-483-A').click();
@@ -41,6 +56,7 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
     await page.getByTestId('select-section-IS-481-B').click();
     await page.getByTestId('select-section-DE-481-U').click();
     await expect(page.getByTestId('schedule-status-badge')).toContainText('0 Cruces');
+    await checkPdf('Proforma');
 
     // Escenario 2 y 8: Confirmar matricula y visualizar constancia oficial
     await page.getByRole('button', { name: /Confirmar Matrícula/i }).click();
@@ -48,6 +64,7 @@ test.describe('Flujos E2E del Sistema de Matrícula UNSCH', () => {
 
     await expect(page).toHaveURL(/\/constancia/);
     await expect(page.getByTestId('receipt-verification-code')).toContainText('MAT-2025-I-27220452');
+    await checkPdf('Ficha');
   });
 
   test('Escenario 7: Pago pendiente bloquea matricula; simular pago aprobado habilita el flujo', async ({

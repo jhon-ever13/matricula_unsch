@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiClient, ApiError } from '../api/client.ts';
+import { EnrollmentPdfButton } from '../components/EnrollmentPdfButton.tsx';
 import { StudentProcessStepper, UnschShield } from '../components/InstitutionalLayout.tsx';
 import { WeeklyScheduleGrid } from '../components/WeeklyScheduleGrid.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -295,6 +296,7 @@ export function EnrollmentWorkspacePage() {
             </div>
           </div>
 
+          {!receipt && <EnrollmentPdfButton selectedIds={selectedIds} disabled={loading || Boolean(turnReason)} />}
           <button type="button" onClick={() => void saveDraft()}
             disabled={loading || Boolean(turnReason) || Boolean(receipt) || draftVersion === null}
             className="px-4 py-2 rounded-lg border border-surface-border text-sm font-semibold disabled:opacity-45">
