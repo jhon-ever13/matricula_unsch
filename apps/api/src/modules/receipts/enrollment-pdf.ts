@@ -1,10 +1,12 @@
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from 'pdf-lib';
-import type { EnrollmentReceipt, OfferingSection } from '../../shared.ts';
+import type { EnrollmentFee, EnrollmentReceipt, OfferingSection } from '../../shared.ts';
 
 type Preview = {
   estudiante: EnrollmentReceipt['estudiante'];
   periodoCodigo: string;
   items: OfferingSection[];
+  cargos: EnrollmentFee[];
+  total: number;
 };
 
 export async function enrollmentPdf(data: EnrollmentReceipt | Preview): Promise<Response> {
@@ -103,6 +105,16 @@ export async function enrollmentPdf(data: EnrollmentReceipt | Preview): Promise<
       y += 12;
     }
     y += 14;
+  }
+  if ('cargos' in data) {
+    const details = lines(data.cargos.map(f => `${f.concepto} S/ ${(f.centimos / 100).toFixed(2)}`).join('   ·   '), 510, 9);
+    if (y + 36 + details.length * 13 > 763) startPage();
+    y += 12;
+    text(`Esquela de pago   /   Importe calculado S/ ${data.total.toFixed(2)}`, 42, y, 11, bold, burgundy);
+    for (const line of details) {
+      y += 14;
+      text(line, 42, y, 9, normal, muted);
+    }
   }
   const period = data.periodoCodigo.replace(/[^a-zA-Z0-9_-]/g, '-');
   return new Response(new Uint8Array(await doc.save()), { headers: {

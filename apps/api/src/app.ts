@@ -1,3 +1,5 @@
+import { enrollmentFees, totalFees } from './modules/payments/enrollment-fees.ts';
+import { simulatorCheckout } from './modules/payments/simulator-checkout.ts';
 import type { Env } from './db/d1-types.ts';
 import { errorResponse, jsonResponse, readJsonBody, WebRouter } from './lib/router.ts';
 import {
@@ -13,6 +15,7 @@ import {
   listPeriodsAdmin,
   listPoliciesAdmin,
   listWindowsAdmin,
+  setWindowEnabledAdmin,
   prepareOfferBlockAdmin,
   publishOfferBlocksAdmin,
   updatePaymentAdmin,
@@ -134,6 +137,12 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
       payment.simulacionDisponible = env.IZIPAY_MODE?.toUpperCase() === 'SIMULATOR';
       if (!payment.simulacionDisponible) {
         payment.estado = await getEnrollmentPaymentStatus(env.DB, estudianteId, payment.periodoId, env.IZIPAY_MODE);
+        if (payment.estado === 'APROBADO') {
+          const paid = await env.DB.prepare(`SELECT monto FROM ordenes_pago WHERE estudiante_id = ? AND periodo_id = ?
+            AND ambiente = 'IZIPAY_SANDBOX' AND estado = 'APROBADO' AND firma_verificada = 1 ORDER BY id DESC LIMIT 1`)
+            .bind(estudianteId, payment.periodoId).first<number>('monto');
+          if (paid !== null) payment.monto = paid;
+        } else if (payment.tarifas) payment.monto = totalFees(payment.tarifas);
         payment.pasarela = 'IZIPAY_SANDBOX';
         payment.izipayDisponible = Boolean(getIzipayCheckoutConfig(env));
         if (payment.izipayDisponible && payment.estado !== 'APROBADO') {
@@ -426,6 +435,18 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
       return jsonResponse({ ok: true, payment });
     });
 
+    appRouter.post('/api/payments/simulator/checkout', async ({ request }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ESTUDIANTE' || claims.estudianteId === null) return errorResponse(403, 'PROHIBIDO', 'Acceso de estudiantes.');
+      if (env.IZIPAY_MODE !== 'SIMULATOR') return errorResponse(403, 'SIMULADOR_DESHABILITADO', 'El simulador está deshabilitado.');
+      const body = await readJsonBody(request);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return errorResponse(400, 'DATOS_INVALIDOS', 'Datos inválidos.');
+      const result = await simulatorCheckout(env.DB, claims.estudianteId, claims.sub, body as Record<string, unknown>);
+      if (!result.ok) return errorResponse(result.status, 'CHECKOUT_SIMULADO', result.message);
+      return jsonResponse(result);
+    });
+
     appRouter.post('/api/payments/simulate', async ({ request, clientIp }) => {
       const claims = await authenticate(request, env);
       if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
@@ -479,7 +500,9 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
       if (claims.rol !== 'ESTUDIANTE' || claims.estudianteId === null) {
         return errorResponse(403, 'PROHIBIDO', 'Acceso reservado a estudiantes.');
       }
+      const body = await readJsonBody(request) as { montoEsperado?: number } | null;
       const result = await startIzipayCheckout(env, {
+        montoEsperado: body?.montoEsperado,
         estudianteId: claims.estudianteId,
         usuarioId: claims.sub,
         clientIp,
@@ -665,7 +688,10 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
       if (await getEnrollmentReceiptByStudent(env.DB, claims.estudianteId, offer.periodo.id)) {
         return errorResponse(409, 'YA_MATRICULADO', 'Ya puedes descargar tu ficha de matrícula.');
       }
-      return enrollmentPdf({ estudiante: offer.profile, periodoCodigo: offer.periodo.codigo, items });
+      const fees = await enrollmentFees(env.DB, claims.estudianteId, offer.periodo.id);
+      const cargos = fees.filter(f => !f.cursoId || items.some(s => s.cursoId === f.cursoId));
+      return enrollmentPdf({ estudiante: offer.profile, periodoCodigo: offer.periodo.codigo, items,
+        cargos, total: totalFees(fees, items) });
     });
 
     appRouter.get('/api/enrollments/ficha.pdf', async ({ request }) => {
@@ -1138,6 +1164,23 @@ export function createApiApp(sharedCache = new SelectiveCacheService()) {
         return errorResponse(404, 'PERIODO_NO_ENCONTRADO', 'Periodo académico no encontrado.');
       }
       return jsonResponse({ ok: true, windows });
+    });
+
+    appRouter.put('/api/admin/windows/:id/enabled', async ({ request, params, clientIp }) => {
+      const claims = await authenticate(request, env);
+      if (!claims) return errorResponse(401, 'NO_AUTORIZADO', 'Sesión requerida.');
+      if (claims.rol !== 'ADMIN') return errorResponse(403, 'PROHIBIDO', 'Acceso exclusivo para OTI.');
+      const id = Number(params.id);
+      const body = await readJsonBody(request) as { habilitadaOti?: unknown } | null;
+      if (!Number.isSafeInteger(id) || id <= 0 || typeof body?.habilitadaOti !== 'boolean') {
+        return errorResponse(400, 'DATOS_INVALIDOS', 'Indica el turno y si debe quedar habilitado.');
+      }
+      const result = await setWindowEnabledAdmin(env.DB, {
+        id, habilitadaOti: body.habilitadaOti, usuarioId: claims.sub, clientIp,
+      });
+      if (!result.ok) return errorResponse(result.status, result.code, result.message);
+      sharedCache.clearAll();
+      return jsonResponse(result);
     });
 
     appRouter.put('/api/admin/windows', async ({ request, clientIp }) => {

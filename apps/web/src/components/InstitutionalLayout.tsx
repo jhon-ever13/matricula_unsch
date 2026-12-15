@@ -70,9 +70,9 @@ export function StudentProcessStepper() {
   const hasMat = Boolean(receipt);
   const steps = [
     { path: '/estudiante', label: '1. Ficha Académica', icon: 'person', done: true },
-    { path: '/pagos', label: '2. Pago Matrícula', icon: 'payments', done: payOk },
-    { path: '/matricula', label: '3. Selección y Horario', icon: 'calendar_view_week', done: hasMat },
-    { path: '/constancia', label: '4. Constancia Oficial', icon: 'verified', done: hasMat },
+    { path: '/matricula', label: '2. Selección y Horario', icon: 'calendar_view_week', done: hasMat },
+    { path: '/pagos', label: '3. Pago Matrícula', icon: 'payments', done: payOk },
+    { path: '/constancia', label: '4. Ficha de matrícula', icon: 'verified', done: hasMat },
   ];
 
   return (

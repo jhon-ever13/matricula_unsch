@@ -26,3 +26,5 @@ docs/test-results/*.raw.json
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+*.tsbuildinfo

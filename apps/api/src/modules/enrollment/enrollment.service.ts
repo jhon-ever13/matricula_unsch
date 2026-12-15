@@ -1,3 +1,4 @@
+import { enrollmentFees, totalFees } from '../payments/enrollment-fees.ts';
 import type { D1Database } from '../../db/d1-types.ts';
 import type {
   EnrollmentReceipt,
@@ -9,7 +10,7 @@ import type {
 } from '../../shared.ts';
 import {
   compareAcademicPeriods,
-  detectScheduleConflicts,
+  detectDuplicateCourses,
   electiveLimitExceeded,
   evaluateEnrollmentEligibility,
 } from '../../shared.ts';
@@ -425,6 +426,9 @@ export async function confirmStudentEnrollment(
     };
   }
 
+  const fees = await enrollmentFees(db, params.estudianteId, period.id);
+  const amount = totalFees(fees, sections);
+  const attempt = (cursoId: number) => fees.some(fee => fee.cursoId === cursoId) ? 2 : 1;
   const paymentStatus = await getEnrollmentPaymentStatus(db, params.estudianteId, period.id, params.paymentMode);
   const validation = validateOfferedSelection(offer, sections, paymentStatus);
 
@@ -490,7 +494,7 @@ export async function confirmStudentEnrollment(
       docente: section.docente,
       aula: section.aula,
       creditos: section.creditos,
-      vezMatricula: 1,
+      vezMatricula: attempt(section.cursoId),
       horarios: section.horarios,
     })).sort((a, b) => a.cursoCodigo.localeCompare(b.cursoCodigo)),
   };
@@ -514,9 +518,9 @@ export async function confirmStudentEnrollment(
              AND pp.invicto_acreditado = ?
              AND (
                (? = 1 AND EXISTS (SELECT 1 FROM pagos p WHERE p.estudiante_id = e.id
-                 AND p.periodo_id = pa.id AND p.estado = 'APROBADO'))
+                 AND p.periodo_id = pa.id AND p.estado = 'APROBADO' AND p.monto = ?))
                OR (? = 0 AND EXISTS (SELECT 1 FROM ordenes_pago o WHERE o.estudiante_id = e.id
-                 AND o.periodo_id = pa.id AND o.ambiente = 'IZIPAY_SANDBOX' AND o.estado = 'APROBADO' AND o.firma_verificada = 1))
+                 AND o.periodo_id = pa.id AND o.monto = ? AND o.ambiente = 'IZIPAY_SANDBOX' AND o.estado = 'APROBADO' AND o.firma_verificada = 1))
              )
          )`,
       )
@@ -540,8 +544,8 @@ export async function confirmStudentEnrollment(
         profile.serieActual,
         profile.cicloActual,
         profile.invictoAcreditado ? 1 : 0,
-        params.paymentMode?.toUpperCase() === 'SIMULATOR' ? 1 : 0,
-        params.paymentMode?.toUpperCase() === 'SIMULATOR' ? 1 : 0,
+        params.paymentMode?.toUpperCase() === 'SIMULATOR' ? 1 : 0, amount,
+        params.paymentMode?.toUpperCase() === 'SIMULATOR' ? 1 : 0, amount,
       ),
     ...sections.map((sec) =>
       db
@@ -560,10 +564,10 @@ export async function confirmStudentEnrollment(
              (SELECT id FROM matriculas WHERE estudiante_id = ? AND periodo_id = ? AND idempotency_key = ?),
              (SELECT id FROM secciones WHERE id = ? AND activa = 1),
              ?,
-             1
+             ?
            )`,
         )
-        .bind(params.estudianteId, period.id, params.idempotencyKey, sec.id, sec.creditos),
+        .bind(params.estudianteId, period.id, params.idempotencyKey, sec.id, sec.creditos, attempt(sec.cursoId)),
     ),
     db
       .prepare(
@@ -995,7 +999,7 @@ export async function getCompatibleAlternativeSections(
   const offer = await getStudentOffer(db, params.estudianteId);
   if (!offer || offer.reasonCode) return { cursoId: params.cursoId, alternatives: [] };
 
-  // Secciones ya elegidas de OTROS cursos (para filtrar cruces horarios)
+  // Mantener las secciones de los otros cursos al evaluar una alternativa.
   const selectedSet = new Set(params.selectedSeccionIds);
   const otherSelected = offer.sections.filter(
     (s) => selectedSet.has(s.id) && s.cursoId !== params.cursoId,
@@ -1013,7 +1017,7 @@ export async function getCompatibleAlternativeSections(
   const alternatives = candidates.filter((cand) => {
     const selection = [...otherSelected, cand];
     return !electiveLimitExceeded(selection, offer.profile.maxElectivosPorPeriodo) &&
-      detectScheduleConflicts(selection).length === 0;
+      detectDuplicateCourses(selection).length === 0;
   });
 
   return { cursoId: params.cursoId, alternatives };

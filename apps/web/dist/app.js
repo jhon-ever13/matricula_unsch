@@ -97,7 +97,7 @@ async function openIzipayCheckout() {
   render();
   try {
     const Izipay = await loadIzipaySdk();
-    const { checkout } = await api('/api/payments/izipay/checkout', { method: 'POST' });
+    const { checkout } = await api('/api/payments/izipay/checkout', { method: 'POST', body: JSON.stringify({ montoEsperado: state.payment.monto }) });
     const form = new Izipay({ config: checkout.config });
     await form.LoadForm({
       authorization: checkout.authorization,
@@ -159,7 +159,6 @@ function parseMinutes(hhmm) {
 
 function evaluateLocalSelection(sections) {
   const approved = new Set(state.profile?.aprobadosCursoIds || []);
-  const conflicts = [];
   const issues = [];
   const paymentStatus = state.payment?.estado || 'PENDIENTE';
   if (paymentStatus !== 'APROBADO') {
@@ -197,25 +196,11 @@ function evaluateLocalSelection(sections) {
       const a = sections[i];
       const b = sections[j];
       if (a.cursoId === b.cursoId) {
-        conflicts.push({ a: a.id, b: b.id, msg: `Curso duplicado: ${a.cursoCodigo}` });
         issues.push(`Curso duplicado: ${a.cursoCodigo}`);
-      }
-      for (const ha of a.horarios) {
-        for (const hb of b.horarios) {
-          if (ha.diaSemana === hb.diaSemana) {
-            const sa = parseMinutes(ha.horaInicio), ea = parseMinutes(ha.horaFin);
-            const sb = parseMinutes(hb.horaInicio), eb = parseMinutes(hb.horaFin);
-            if (sa < eb && sb < ea) {
-              const msg = `Cruce el ${ha.diaSemana} entre ${a.cursoCodigo} (${ha.horaInicio}-${ha.horaFin}) y ${b.cursoCodigo} (${hb.horaInicio}-${hb.horaFin}).`;
-              conflicts.push({ a: a.id, b: b.id, msg });
-              issues.push(msg);
-            }
-          }
-        }
       }
     }
   }
-  return { eligible: issues.length === 0, totalCredits, maxCredits, paymentStatus, conflicts, issues, approved };
+  return { eligible: issues.length === 0, totalCredits, maxCredits, paymentStatus, issues, approved };
 }
 
 async function loadSession() {
@@ -418,8 +403,8 @@ function renderStepper() {
   const hasMat = Boolean(state.receipt);
   const steps = [
     { path: '/estudiante', label: '1. Ficha Académica', icon: 'person', done: true },
-    { path: '/pagos', label: '2. Pago Matrícula', icon: 'payments', done: payOk },
-    { path: '/matricula', label: '3. Selección y Horario', icon: 'calendar_view_week', done: hasMat },
+    { path: '/matricula', label: '2. Selección y Horario', icon: 'calendar_view_week', done: hasMat },
+    { path: '/pagos', label: '3. Pago Matrícula', icon: 'payments', done: payOk },
     { path: '/constancia', label: '4. Constancia de matrícula', icon: 'verified', done: hasMat },
   ];
   return `
@@ -444,7 +429,7 @@ function renderStepper() {
   </div>`;
 }
 
-function renderScheduleGrid(sections, conflictIds = new Set()) {
+function renderScheduleGrid(sections) {
   const days = ['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
   const labels = { LUNES: 'Lunes', MARTES: 'Martes', MIERCOLES: 'Miércoles', JUEVES: 'Jueves', VIERNES: 'Viernes', SABADO: 'Sábado' };
   const hours = Array.from({ length: 14 }, (_, i) => 7 + i);
@@ -485,7 +470,7 @@ function renderScheduleGrid(sections, conflictIds = new Set()) {
                 .map(({ s, h }) => {
                   const top = ((parseMinutes(h.horaInicio) - startMin) / 60) * rowH;
                   const height = Math.max(((parseMinutes(h.horaFin) - parseMinutes(h.horaInicio)) / 60) * rowH - 2, 26);
-                  const cls = conflictIds.has(s.id) ? 'block-CONFLICT' : `block-${h.tipoSesion}`;
+                  const cls = `block-${h.tipoSesion}`;
                   return `<div class="schedule-block ${cls}" style="top:${top}px;height:${height}px;">
                     <div class="font-bold truncate tabular-nums">${esc(s.cursoCodigo)} (${esc(s.codigoSeccion)})</div>
                     <div class="text-[10px] opacity-90 truncate tabular-nums">${h.horaInicio}–${h.horaFin} • ${esc(h.aulaDetalle || '')}</div>
@@ -794,12 +779,29 @@ function renderStudentDashboard() {
   </div>`;
 }
 
+function enrollmentBill(pay, sections) {
+  if (!pay) return { html: '', total: 0, mismatch: false };
+  const items = (pay.tarifas || []).filter(f => !f.cursoId ||
+    (sections ? sections.some(s => s.cursoId === f.cursoId) : f.enBorrador));
+  const total = pay.tarifas ? items.reduce((sum, f) => sum + f.centimos, 0) / 100 : pay.monto;
+  const approved = pay.estado === 'APROBADO';
+  const mismatch = approved && pay.monto !== total;
+  return { total, mismatch, html: `<section aria-label="Esquela de pago" class="card-elevated p-4 text-sm">
+    <div class="flex flex-wrap justify-between items-center gap-2">
+      <strong>Esquela de pago · ${esc(pay.periodoCodigo)}</strong>
+      <strong class="text-primary text-lg tabular-nums" aria-live="polite">${approved ? 'Pagado' : 'Total a pagar'} S/ ${(approved ? pay.monto : total).toFixed(2)}</strong>
+    </div>
+    <div class="flex flex-wrap gap-x-5 gap-y-1 my-2">${items.map(f => `<span>${esc(f.concepto)} <b>S/ ${(f.centimos / 100).toFixed(2)}</b></span>`).join('')}</div>
+    ${mismatch ? `<p role="alert">La selección suma S/ ${total.toFixed(2)}. Revisa los cursos o consulta a OTI antes de confirmar. No vuelvas a pagar.</p>` : ''}
+    <p class="text-xs text-text-muted">TUPA UNSCH 2026 · Primera profesión. Carné S/ 17.70 solo con autorización. Sin cargo por índice bajo hasta verificar la tarifa.</p>
+  </section>` };
+}
+
 function renderEnrollment() {
   const allSections = state.courses.flatMap((c) => c.secciones);
   const selectedSections = state.selectedIds.map((id) => allSections.find((s) => s.id === id)).filter(Boolean);
   const evalRes = evaluateLocalSelection(selectedSections);
-  const conflictSet = new Set();
-  for (const c of evalRes.conflicts) { conflictSet.add(c.a); conflictSet.add(c.b); }
+  const bill = enrollmentBill(state.payment, selectedSections);
   const pct = Math.min(100, Math.round((evalRes.totalCredits / evalRes.maxCredits) * 100));
 
   const filtered = state.courses
@@ -835,8 +837,9 @@ function renderEnrollment() {
         : ''
     }
 
+    ${state.receipt ? "" : bill.html}
     <div class="card-elevated p-4 sticky top-24 z-30 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-      <div class="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+      <div class="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
         <div>
           <div class="flex justify-between text-xs font-bold mb-1">
             <span class="text-text-muted">Créditos Seleccionados</span>
@@ -846,18 +849,10 @@ function renderEnrollment() {
             <div class="h-full ${evalRes.totalCredits > evalRes.maxCredits ? 'bg-unsch-alert' : 'bg-primary-container'} transition-all" style="width:${pct}%"></div>
           </div>
         </div>
-        <div>
-          <span data-testid="schedule-status-badge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
-            evalRes.conflicts.length === 0 ? 'bg-unsch-success-bg text-state-success' : 'bg-unsch-alert-bg text-state-danger'
-          }">
-            <span class="material-symbols-outlined text-[16px]">${evalRes.conflicts.length === 0 ? 'check_circle' : 'warning'}</span>
-            ${evalRes.conflicts.length === 0 ? '0 Cruces en Horario' : `${evalRes.conflicts.length} Cruce(s) Detectado(s)`}
-          </span>
-        </div>
         <div class="flex items-center gap-2 text-xs">
           <span class="text-text-muted font-semibold">Pago:</span>
           <span class="px-2.5 py-1 rounded-lg font-bold ${evalRes.paymentStatus === 'APROBADO' ? 'bg-unsch-success-bg text-state-success' : 'bg-unsch-amber-bg text-state-warning'}">${evalRes.paymentStatus}</span>
-          ${evalRes.paymentStatus !== 'APROBADO' ? '<a href="/pagos" data-nav="/pagos" class="text-primary font-bold underline">Regularizar</a>' : ''}
+
         </div>
       </div>
 
@@ -867,10 +862,13 @@ function renderEnrollment() {
           <span class="material-symbols-outlined text-[16px]">bookmark_add</span>
           <span>Guardar borrador</span>
         </button>
-        <button id="openConfirmBtn" type="button" ${state.receipt || state.offerReason || selectedSections.length === 0 || !evalRes.eligible ? 'disabled' : ''} class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm">
+        ${!state.receipt && evalRes.paymentStatus !== 'APROBADO' ? `<button id="goPay" type="button"
+          ${!state.payment || state.offerReason || !selectedSections.length || state.draftVersion === null || evalRes.issues.length > 1 ? 'disabled' : ''}
+          class="px-5 py-2.5 rounded-lg bg-primary-container text-white font-bold disabled:opacity-45">Ir a pagar S/ ${bill.total.toFixed(2)}</button>` :
+        `<button id="openConfirmBtn" type="button" ${state.receipt || state.offerReason || selectedSections.length === 0 || bill.mismatch || !evalRes.eligible ? 'disabled' : ''} class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm">
           <span>Confirmar Matrícula (${selectedSections.length})</span>
           <span class="material-symbols-outlined text-[18px]">task_alt</span>
-        </button>
+        </button>`}
       </div>
     </div>
 
@@ -979,7 +977,7 @@ function renderEnrollment() {
       </div>
 
       <div class="xl:col-span-6 xl:sticky xl:top-44">
-        ${renderScheduleGrid(selectedSections, conflictSet)}
+        ${renderScheduleGrid(selectedSections)}
       </div>
     </div>
 
@@ -1004,7 +1002,7 @@ function renderEnrollment() {
               </div>
               <div class="p-3 rounded-lg bg-surface-container-low text-xs space-y-1 mb-4">
                 <div class="font-bold text-state-success">✓ Pago verificado: ${esc(state.payment?.codigoOperacion)} (${esc(state.payment?.estado)})</div>
-                <div class="font-bold text-state-success">✓ 0 cruces de horario • Total ${evalRes.totalCredits} créditos</div>
+                <div class="font-bold text-state-success">Total ${evalRes.totalCredits} créditos</div>
               </div>
               <div class="flex justify-end gap-3">
                 <button id="cancelConfirmBtn" type="button" class="px-4 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-sm font-semibold">Cancelar</button>
@@ -1042,18 +1040,14 @@ function renderPayments() {
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5 text-sm">
         <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Concepto</div><div class="font-semibold">${esc(pay?.concepto || 'Derecho de matrícula')}</div></div>
         <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Código Operación</div><div class="font-bold tabular-nums">${esc(pay?.codigoOperacion || '---')}</div></div>
-        <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Importe Oficial</div><div class="text-lg font-bold text-primary tabular-nums">S/ ${(pay?.monto ?? 120).toFixed(2)}</div></div>
+        <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Importe</div><div class="text-lg font-bold text-primary tabular-nums">S/ ${(pay?.monto ?? 0).toFixed(2)}</div></div>
         <div class="p-3.5 rounded-lg bg-surface-container-low"><div class="text-xs text-text-muted">Pasarela / Adaptador</div><div class="font-semibold">${esc(pay?.pasarela || 'SIMULADOR_BN_IZIPAY')}</div></div>
       </div>
 
-      ${pay?.simulacionDisponible ? `<div class="pt-4 border-t border-surface-border">
-        <p class="text-sm font-bold text-text-main mb-2">Simulador de Estados de Pago (Demostración de Regla Económica)</p>
-        <div class="flex flex-wrap gap-2.5">
-          <button type="button" data-sim-pay="APROBADO" data-testid="simulate-pay-approved" class="px-4 py-2 rounded-lg bg-state-success text-white text-xs font-bold">Simular Pago APROBADO</button>
-          <button type="button" data-sim-pay="PENDIENTE" class="px-4 py-2 rounded-lg bg-unsch-amber text-white text-xs font-bold">Simular PENDIENTE</button>
-          <button type="button" data-sim-pay="RECHAZADO" class="px-4 py-2 rounded-lg bg-unsch-alert text-white text-xs font-bold">Simular RECHAZADO</button>
-        </div>
-      </div>` : `<div class="mt-4 flex flex-col items-start gap-3 border-t border-surface-border pt-4">
+      ${state.receipt ? "" : enrollmentBill(pay).html}
+      ${pay?.simulacionDisponible ? pay.estado === 'APROBADO'
+        ? '<p role="status" class="mt-4 text-state-success">Pago de prueba aprobado. Ya puedes revisar y confirmar tu matrícula.</p>'
+        : '<div id="paymentSimulator"></div>' : `<div class="mt-4 flex flex-col items-start gap-3 border-t border-surface-border pt-4">
         ${pay?.izipayDisponible && pay.estado !== 'APROBADO' ? `
           <p class="text-sm text-text-muted">${pay.checkoutEnProceso
             ? 'Tu orden está en proceso. Consulta su estado antes de iniciar otro pago.'
@@ -1069,7 +1063,7 @@ function renderPayments() {
 
       ${
         pay?.estado === 'APROBADO'
-          ? '<div class="mt-5 flex justify-end"><button type="button" data-nav="/matricula" class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover text-white text-sm font-bold">Continuar a Matrícula →</button></div>'
+          ? state.receipt ? '<button type="button" data-nav="/constancia">Ver ficha de matrícula</button>' : '<div class="mt-5 flex justify-end"><button type="button" data-nav="/matricula" class="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover text-white text-sm font-bold">Revisar y confirmar matrícula →</button></div>'
           : ''
       }
     </div>
@@ -1188,6 +1182,7 @@ function renderAdminWindows() {
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 class="text-base font-bold text-text-main">Turnos de matrícula</h2>
+        <p class="mt-1 text-sm text-text-muted">Desactivar cancela la apertura del turno y bloquea nuevas matrículas. Las matrículas confirmadas se conservan. Puedes activarlo nuevamente con las mismas fechas o pulsar Editar horario para reprogramarlo.</p>
         <p class="mt-1 text-sm text-text-muted">Los horarios se guardan en hora de Lima y se aplican a todas las escuelas del periodo por cohorte y condición académica.</p>
         <p class="mt-1 text-sm text-text-muted">La matrícula abre a la hora de inicio si el periodo está activo, el turno está habilitado y el bloque del alumno está publicado. A la hora de cierre se bloquean las nuevas matrículas.</p>
       </div>
@@ -1236,7 +1231,7 @@ function renderAdminWindows() {
       ${turns.windows.length ? `<div class="overflow-x-auto">
         <table class="w-full border-collapse text-left text-sm">
           <thead class="border-b border-surface-border bg-surface-container-low text-text-muted">
-            <tr>${['Cohorte', 'Condición', 'Inicio (Lima)', 'Cierre (Lima)', 'Estado del turno'].map((label) =>
+            <tr>${['Cohorte', 'Condición', 'Inicio (Lima)', 'Cierre (Lima)', 'Estado del turno', 'Acciones'].map((label) =>
               `<th scope="col" class="px-3 py-2">${label}</th>`).join('')}</tr>
           </thead>
           <tbody>${turns.windows.map((item) => `<tr class="border-b border-surface-border">
@@ -1245,6 +1240,10 @@ function renderAdminWindows() {
             <td class="whitespace-nowrap px-3 py-2 tabular-nums"><time datetime="${esc(item.inicioIso)}">${esc(localTime(item.inicioIso).replace('T', ' '))}</time></td>
             <td class="whitespace-nowrap px-3 py-2 tabular-nums"><time datetime="${esc(item.cierreIso)}">${esc(localTime(item.cierreIso).replace('T', ' '))}</time></td>
             <td class="px-3 py-2 font-semibold">${esc(statuses[item.estado])}</td>
+            <td class="px-3 py-2"><div class="flex gap-2 whitespace-nowrap">
+              <button type="button" data-edit-window="${item.id}" ${disabled} aria-label="Editar horario · ${esc(cohorts[item.cohorte])} · ${esc(conditions[item.condicionAcademica])}" class="rounded-lg border border-surface-border px-3 py-2 font-semibold">Editar horario</button>
+              <button type="button" data-toggle-window="${item.id}" ${disabled} aria-label="${item.habilitadaOti ? 'Desactivar' : 'Activar'} turno · ${esc(cohorts[item.cohorte])} · ${esc(conditions[item.condicionAcademica])}" class="rounded-lg bg-primary-container text-white px-3 py-2 font-semibold">${item.habilitadaOti ? 'Desactivar turno' : 'Activar turno'}</button>
+            </div></td>
           </tr>`).join('')}</tbody>
         </table>
       </div>` : '<p class="text-sm text-text-muted">Este periodo aún no tiene turnos guardados.</p>'}
@@ -1800,7 +1799,10 @@ async function performLogin(identifier, password) {
   }
 }
 
+let disposePaymentSimulator = null;
 function render() {
+  disposePaymentSimulator?.();
+  disposePaymentSimulator = null;
   const activeEl = document.activeElement;
   const activeId = activeEl && activeEl.id ? activeEl.id : null;
   const selStart = activeEl && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
@@ -1956,15 +1958,21 @@ function render() {
     }
   });
 
-  const saveDraftBtn = document.getElementById('saveDraftBtn');
-  if (saveDraftBtn) {
+  if (state.downloadAfterConfirmation && downloadPdf?.dataset.document === 'ficha') {
+    state.downloadAfterConfirmation = false;
+    downloadPdf.click();
+  }
+
+  for (const saveDraftBtn of document.querySelectorAll('#goPay, #saveDraftBtn')) {
     saveDraftBtn.addEventListener('click', async () => {
+      saveDraftBtn.disabled = true;
       try {
         const res = await api('/api/enrollments/draft', {
           method: 'PUT',
           body: JSON.stringify({ seccionIds: state.selectedIds, expectedVersion: state.draftVersion }),
         });
         state.draftVersion = res.draft.version;
+        if (saveDraftBtn.id === 'goPay') return navigate('/pagos');
         state.flashSuccess = `Borrador guardado (versión ${res.draft?.version ?? 1}, ${state.selectedIds.length} sección(es)). No reserva cupos.`;
         render();
       } catch (err) {
@@ -1990,6 +1998,7 @@ function render() {
           body: JSON.stringify({ seccionIds: state.selectedIds, idempotencyKey: state.idempotencyKey }),
         });
         state.showModal = false;
+        state.downloadAfterConfirmation = true;
         navigate('/constancia');
       } catch (err) {
         state.showModal = false;
@@ -2023,15 +2032,23 @@ function render() {
   }
 
   document.getElementById('startIzipayCheckoutBtn')?.addEventListener('click', () => void openIzipayCheckout());
-  document.querySelectorAll('[data-sim-pay]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const estado = btn.getAttribute('data-sim-pay');
-      await api('/api/payments/simulate', { method: 'POST', body: JSON.stringify({ estado }) });
-      state.flashSuccess = `Estado de pago actualizado a ${estado}.`;
-      await loadRouteData();
-      render();
-    });
-  });
+  const simulatorHost = document.getElementById('paymentSimulator');
+  if (simulatorHost) {
+    void import('/payment-simulator.js').then(module => {
+      if (!simulatorHost.isConnected) return;
+      disposePaymentSimulator = module.mountPaymentSimulator(simulatorHost, {
+        amount: state.payment.monto,
+        request: payload => api('/api/payments/simulator/checkout', { method: 'POST', body: JSON.stringify(payload) }),
+        onPaid: async result => {
+          await loadRouteData();
+          if (result.estado === 'RECHAZADO') {
+            const badge = document.querySelector('[data-testid="payment-status-badge"]');
+            if (badge) badge.textContent = 'RECHAZADO';
+          } else render();
+        },
+      });
+    }).catch(() => { if (simulatorHost.isConnected) simulatorHost.textContent = 'No se pudo cargar el formulario. Recarga la página.'; });
+  }
 
 
   const refreshAdminBtn = document.getElementById('refreshAdminBtn');
@@ -2148,6 +2165,42 @@ function render() {
       document.getElementById(id)?.focus();
     });
   }
+  document.querySelectorAll('[data-edit-window]').forEach(button => button.addEventListener('click', () => {
+    const turns = state.admTurns;
+    if (turns.saving) return;
+    const item = turns.windows?.find(w => w.id === Number(button.dataset.editWindow));
+    if (!item) return;
+    turns.cohort = item.cohorte;
+    turns.condition = item.condicionAcademica;
+    turns.draft = null;
+    turns.notice = null;
+    render();
+    document.querySelector('#adminTurnForm input[name="inicio"]')?.focus();
+  }));
+  document.querySelectorAll('[data-toggle-window]').forEach(button => button.addEventListener('click', async () => {
+    const turns = state.admTurns;
+    if (turns.saving) return;
+    const item = turns.windows?.find(w => w.id === Number(button.dataset.toggleWindow));
+    if (!item) return;
+    turns.saving = true;
+    turns.notice = null;
+    render();
+    try {
+      await api(`/api/admin/windows/${item.id}/enabled`, {
+        method: 'PUT', body: JSON.stringify({ habilitadaOti: !item.habilitadaOti }),
+      });
+      turns.draft = null;
+      turns.notice = { error: false, text: item.habilitadaOti
+        ? 'Turno desactivado. Las matrículas confirmadas se conservan.'
+        : 'Turno activado. Se respetarán las fechas programadas.' };
+      await loadAdminWindows();
+    } catch(error) {
+      turns.notice = { error: true, text: error.message };
+    } finally {
+      turns.saving = false;
+      render();
+    }
+  }));
   document.getElementById('adminTurnForm')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const turns = state.admTurns;

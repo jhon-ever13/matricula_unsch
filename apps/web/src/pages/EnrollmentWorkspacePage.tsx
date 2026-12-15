@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiClient, ApiError } from '../api/client.ts';
 import { EnrollmentPdfButton } from '../components/EnrollmentPdfButton.tsx';
+import { EnrollmentBill, billTotal } from '../components/EnrollmentBill.tsx';
 import { StudentProcessStepper, UnschShield } from '../components/InstitutionalLayout.tsx';
 import { WeeklyScheduleGrid } from '../components/WeeklyScheduleGrid.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -87,15 +88,6 @@ export function EnrollmentWorkspacePage() {
     });
   }, [selectedSections, profile, payment, maxCredits, maxElectives]);
 
-  const conflictingIds = useMemo(() => {
-    const set = new Set<number>();
-    for (const c of validation.conflicts) {
-      set.add(c.seccionAId);
-      set.add(c.seccionBId);
-    }
-    return set;
-  }, [validation.conflicts]);
-
   const toggleSection = (sec: OfferingSection) => {
     setServerError(null);
     setAlternatives(null);
@@ -113,14 +105,24 @@ export function EnrollmentWorkspacePage() {
     });
   };
 
-  const saveDraft = async () => {
+  const amount = payment ? billTotal(payment, selectedSections) : 0;
+  const amountMismatch = payment?.estado === 'APROBADO' && payment.monto !== amount;
+  const [saving, setSaving] = useState(false);
+  const saveDraft = async (pay = false) => {
     if (draftVersion === null) return;
+    setSaving(true);
     try {
       const { draft } = await apiClient.saveEnrollmentDraft(selectedIds, draftVersion);
       setDraftVersion(draft.version);
+      if (pay) {
+        await refreshSession();
+        navigate('/pagos');
+      }
       setDraftMessage('Borrador guardado.');
     } catch (err) {
       setDraftMessage(err instanceof Error ? err.message : 'No se pudo guardar el borrador.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -150,7 +152,7 @@ export function EnrollmentWorkspacePage() {
       await apiClient.confirmEnrollment(selectedIds, idempotencyKey);
       await refreshSession();
       setShowConfirmModal(false);
-      navigate('/constancia');
+      navigate('/constancia', { state: { descargarFicha: true } });
     } catch (err) {
       const msg =
         err instanceof ApiError ? err.message : 'Ocurrió un error al confirmar la matrícula.';
@@ -237,9 +239,10 @@ export function EnrollmentWorkspacePage() {
           </div>
         )}
 
+        {!receipt && payment && <EnrollmentBill payment={payment} sections={selectedSections} />}
         {/* Barra superior sticky */}
         <div className="bg-surface-container-lowest rounded-xl p-space-md border border-surface-border shadow-md sticky top-24 z-30 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+          <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
             <div>
               <div className="flex items-center justify-between text-xs font-semibold mb-1">
                 <span className="text-text-muted">Créditos Seleccionados</span>
@@ -258,26 +261,6 @@ export function EnrollmentWorkspacePage() {
             </div>
 
             <div className="flex items-center gap-2">
-              {validation.conflicts.length === 0 ? (
-                <span
-                  data-testid="schedule-status-badge"
-                  className="px-3 py-1.5 rounded-lg bg-unsch-success-bg text-state-success text-xs font-bold flex items-center gap-1.5"
-                >
-                  <span className="material-symbols-outlined text-[16px]">check_circle</span>
-                  0 Cruces en Horario
-                </span>
-              ) : (
-                <span
-                  data-testid="schedule-status-badge"
-                  className="px-3 py-1.5 rounded-lg bg-unsch-alert-bg text-state-danger text-xs font-bold flex items-center gap-1.5"
-                >
-                  <span className="material-symbols-outlined text-[16px]">warning</span>
-                  {validation.conflicts.length} Cruce(s) Detectado(s)
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
               <span className="text-xs text-text-muted font-semibold">Pago:</span>
               <span
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
@@ -288,29 +271,31 @@ export function EnrollmentWorkspacePage() {
               >
                 {validation.paymentStatus}
               </span>
-              {!validation.paymentApproved && (
-                <Link to="/pagos" className="text-xs font-bold text-primary underline">
-                  Regularizar
-                </Link>
-              )}
             </div>
           </div>
 
           {!receipt && <EnrollmentPdfButton selectedIds={selectedIds} disabled={loading || Boolean(turnReason)} />}
           <button type="button" onClick={() => void saveDraft()}
-            disabled={loading || Boolean(turnReason) || Boolean(receipt) || draftVersion === null}
+            disabled={saving || loading || Boolean(turnReason) || Boolean(receipt) || draftVersion === null}
             className="px-4 py-2 rounded-lg border border-surface-border text-sm font-semibold disabled:opacity-45">
             Guardar borrador
           </button>
-          <button
+          {!validation.paymentApproved && !receipt ? (
+            <button type="button" onClick={() => void saveDraft(true)}
+              disabled={saving || loading || !payment || Boolean(turnReason) || draftVersion === null ||
+                !selectedSections.length || validation.issues.some(issue => issue.code !== 'PAGO_NO_APROBADO')}
+              className="px-5 py-2.5 rounded-lg bg-primary-container text-on-primary font-bold disabled:opacity-45">
+              {saving ? 'Guardando…' : `Ir a pagar S/ ${amount.toFixed(2)}`}
+            </button>
+          ) : <button
             type="button"
-            disabled={loading || Boolean(turnReason) || Boolean(receipt) || selectedIds.length === 0 || !validation.eligible}
+            disabled={amountMismatch || loading || Boolean(turnReason) || Boolean(receipt) || selectedIds.length === 0 || !validation.eligible}
             onClick={() => setShowConfirmModal(true)}
             className="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover disabled:opacity-45 disabled:cursor-not-allowed text-on-primary font-label-md font-bold shadow-sm transition-colors flex items-center justify-center gap-2"
           >
             <span>Confirmar Matrícula ({selectedIds.length})</span>
             <span className="material-symbols-outlined text-[18px]">task_alt</span>
-          </button>
+          </button>}
         </div>
 
         {(serverError || (selectedIds.length > 0 && validation.issues.length > 0)) && (
@@ -541,10 +526,7 @@ export function EnrollmentWorkspacePage() {
           </div>
 
           <div className="xl:col-span-6 xl:sticky xl:top-44">
-            <WeeklyScheduleGrid
-              sections={selectedSections}
-              conflictingSectionIds={conflictingIds}
-            />
+            <WeeklyScheduleGrid sections={selectedSections} />
           </div>
         </div>
 
@@ -583,7 +565,7 @@ export function EnrollmentWorkspacePage() {
                   ✓ Pago verificado: {payment?.codigoOperacion} ({payment?.estado})
                 </p>
                 <p className="font-bold text-state-success">
-                  ✓ 0 cruces de horario • Total {validation.totalCredits} créditos
+                  Total {validation.totalCredits} créditos
                 </p>
                 <p className="text-text-muted tabular-nums">
                   Llave de idempotencia: {idempotencyKey.slice(0, 18)}...

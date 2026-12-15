@@ -828,8 +828,8 @@ function generate() {
   );
   parts.push(
     `INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES\n` +
-      `  (5, 2, 'BN-2025-004001', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),\n` +
-      `  (6, 2, 'BN-2025-004002', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY');`,
+      `  (5, 2, 'BN-2025-004001', 'Derecho de Matrícula Regular Pregrado 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),\n` +
+      `  (6, 2, 'BN-2025-004002', 'Derecho de Matrícula Regular Pregrado 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY');`,
   );
   parts.push('');
 

@@ -8,6 +8,7 @@ const rootDir = resolve(__dirname, '..');
 
 const DROP_TABLES_SQL = `
 PRAGMA foreign_keys = OFF;
+DROP TABLE IF EXISTS sesiones_pago_simulado;
 DROP TABLE IF EXISTS cola_constancias;
 DROP TABLE IF EXISTS auditoria;
 DROP TABLE IF EXISTS detalle_matricula;

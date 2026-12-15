@@ -51,6 +51,144 @@ test('PDF de matrícula privado por alumno y etapa, sin consumir cupos por desca
   }
 });
 
+test('Esquela UNSCH según borrador y acta definitiva, sin aceptar montos del navegador', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const token = await loginAs('27220452');
+    const payment = async () => (await apiRequest('/api/payments/my-status', { token })).json.payment;
+    await adapter.exec(`
+      UPDATE pagos SET estado = 'PENDIENTE' WHERE estudiante_id = 1;
+      INSERT INTO kardex_aprobados (estudiante_id, curso_id, periodo_codigo, nota, estado_acta, plan_id)
+      SELECT 1, curso_id, '2024-II', 9, CASE WHEN id = 4 THEN 'DEFINITIVO' ELSE 'PROVISIONAL' END, 1
+      FROM secciones WHERE id IN (2,4);
+    `);
+    assert.equal((await payment()).monto, 47);
+    const draft = await apiRequest('/api/enrollments/draft', {
+      method: 'PUT', token, body: { seccionIds: [2, 4], expectedVersion: 0, monto: 1 },
+    });
+    assert.equal(draft.status, 200);
+    assert.equal((await payment()).monto, 72);
+    await adapter.exec('UPDATE perfil_academico_periodo SET carne_autorizado=1 WHERE estudiante_id=1 AND periodo_id=2');
+    assert.equal((await payment()).monto, 89.7);
+    const simulated = await apiRequest('/api/payments/simulate', {
+      method: 'POST', token, body: { estado: 'APROBADO', monto: 0.01 },
+    });
+    assert.equal(simulated.json.payment.monto, 89.7);
+    const confirm = (seccionIds: number[]) => apiRequest('/api/enrollments/confirm', {
+      method: 'POST', token, body: { seccionIds, idempotencyKey: 'esquela-seleccion-' + seccionIds.join('-') },
+    });
+    assert.equal((await confirm([2])).status, 409);
+    const ok = await confirm([2, 4]);
+    assert.equal(ok.status, 201);
+    assert.equal(ok.json.receipt.items.find((item: { seccionId: number }) => item.seccionId === 4).vezMatricula, 2);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Esquela de primera matrícula y recargo extemporáneo de primera profesión', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const token = await loginAs('27220890');
+    await adapter.exec(`
+      UPDATE estudiantes SET periodo_ingreso = '2025-1' WHERE id = 3;
+      UPDATE perfil_academico_periodo SET ciclo = 1, serie = 100 WHERE estudiante_id = 3 AND periodo_id = 2;
+      UPDATE periodos_academicos SET fase = 'Matrícula extemporánea' WHERE id = 2;
+    `);
+    const res = await apiRequest('/api/payments/my-status', { token });
+    assert.equal(res.json.payment.monto, 97);
+  } finally {
+    cleanup();
+  }
+});
+
+test('OTI desactiva y reactiva un turno sin cambiar fechas ni afectar matrículas confirmadas', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const admin = await loginAs('admin.oti');
+    const student = await loginAs('27220452');
+    const windows = async () => (await apiRequest('/api/admin/windows?periodoId=2', { token: admin })).json.windows;
+    const initial = await windows();
+    const regular = initial.find((w: { condicionAcademica: string }) => w.condicionAcademica === 'REGULAR');
+    const path = `/api/admin/windows/${regular.id}/enabled`;
+    const toggle = (enabled: unknown, token = admin) =>
+      apiRequest(path, { method: 'PUT', token, body: { habilitadaOti: enabled } });
+    assert.equal((await apiRequest(path, { method: 'PUT', body: { habilitadaOti: false } })).status, 401);
+    assert.equal((await toggle(false, student)).status, 403);
+    assert.equal((await toggle('false')).status, 400);
+    assert.equal((await toggle(false)).status, 200);
+    const disabled = (await windows()).find((w: { id: number }) => w.id === regular.id);
+    assert.equal(disabled.estado, 'DESHABILITADO');
+    assert.equal(disabled.inicioIso, regular.inicioIso);
+    assert.equal(disabled.cierreIso, regular.cierreIso);
+    await apiRequest('/api/public/portal');
+    assert.deepEqual((await apiRequest('/api/offerings', { token: student })).json.data.sections, []);
+    const confirm = () => apiRequest('/api/enrollments/confirm', {
+      method: 'POST', token: student, body: { seccionIds: [2,4], idempotencyKey: 'turno-activar-desactivar' },
+    });
+    assert.notEqual((await confirm()).status, 201);
+    assert.equal((await toggle(true)).status, 200);
+    assert.equal((await confirm()).status, 201);
+    assert.equal((await toggle(false)).status, 200);
+    assert.equal((await apiRequest('/api/enrollments/my-receipt', { token: student })).status, 200);
+    const others = (await windows()).filter((w: { id: number }) => w.id !== regular.id);
+    assert.deepEqual(others, initial.filter((w: { id: number }) => w.id !== regular.id));
+    const logs = await adapter.prepare("SELECT COUNT(*) AS n FROM auditoria WHERE accion IN ('ACTIVAR_TURNO','DESACTIVAR_TURNO')").first<{ n: number }>();
+    assert.equal(logs?.n, 3);
+    await adapter.prepare("UPDATE ventanas_matricula SET cierre_iso='2020-01-01T10:00:00-05:00' WHERE id=?").bind(regular.id).run();
+    assert.equal((await toggle(true)).json.code, 'TURNO_VENCIDO');
+  } finally { cleanup(); }
+});
+
+test('Checkout simulado valida titular, importe, caducidad, intentos, cancelación y datos sintéticos', async () => {
+  const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
+  try {
+    const token = await loginAs('27220890');
+    const other = await loginAs('27220452');
+    const admin = await loginAs('admin.oti');
+    const path = '/api/payments/simulator/checkout';
+    const send = (body: unknown, auth = token) => apiRequest(path, { method: 'POST', token: auth, body });
+    const start = async (method = 'YAPE') => {
+      const res = await send({ action: 'start', method, amount: 0.01 });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.session.amount, 47);
+      return res.json.session;
+    };
+    assert.equal((await apiRequest(path, { method: 'POST', body: {} })).status, 401);
+    assert.equal((await send({ action: 'start', method: 'YAPE' }, admin)).status, 403);
+    let session = await start();
+    const confirm = (s: any, fields: object, auth = token) => send({ action: 'confirm', sessionId: s.id, ...fields }, auth);
+    assert.equal((await confirm(session, { phone: '900000001', code: session.code }, other)).status, 404);
+    assert.equal((await confirm(session, { phone: '987654321', code: session.code })).status, 400);
+    for (let i=0; i<3; i++) assert.equal((await confirm(session, { phone:'900000001', code:'000000' })).status, 422);
+    assert.equal((await confirm(session, { phone:'900000001', code:session.code })).status, 409);
+    session = await start();
+    await adapter.prepare('UPDATE sesiones_pago_simulado SET vence=0 WHERE id=?').bind(session.id).run();
+    assert.equal((await confirm(session, { phone:'900000001', code:session.code })).status, 409);
+    session = await start();
+    assert.equal((await send({ action:'cancel', sessionId:session.id })).json.estado, 'CANCELADO');
+    assert.equal((await confirm(session, { phone:'900000001', code:session.code })).status, 409);
+    session = await start();
+    const bad = await confirm(session, { phone:'900000002', code:session.code });
+    assert.equal(bad.json.estado, 'RECHAZADO');
+    session = await start('TARJETA');
+    await adapter.prepare('UPDATE perfil_academico_periodo SET carne_autorizado=1 WHERE estudiante_id=3 AND periodo_id=2').run();
+    assert.equal((await confirm(session, { card:'4111111111111111', holder:'ALUMNO PRUEBA', expiry:'12/30', cvv:'123' })).status, 409);
+    await adapter.prepare('UPDATE perfil_academico_periodo SET carne_autorizado=0 WHERE estudiante_id=3 AND periodo_id=2').run();
+    session = await start('TARJETA');
+    assert.equal((await confirm(session, { card:'1234567890123456', holder:'ALUMNO PRUEBA', expiry:'12/30', cvv:'123' })).status, 400);
+    const ok = await confirm(session, { card:'4111 1111 1111 1111', holder:'ALUMNO PRUEBA', expiry:'12/30', cvv:'123' });
+    assert.equal(ok.json.estado, 'APROBADO');
+    assert.equal((await confirm(session, { card:'4111111111111111', holder:'ALUMNO PRUEBA', expiry:'12/30', cvv:'123' })).status, 409);
+    const payment = (await apiRequest('/api/payments/my-status', { token })).json.payment;
+    assert.equal(payment.monto,47);
+    assert.equal(payment.pasarela,'SIMULADOR_TARJETA');
+    const audit = await adapter.prepare("SELECT detalle_json FROM auditoria WHERE accion='CHECKOUT_SIMULADO'").all<{detalle_json:string}>();
+    assert.equal(audit.results.length,2);
+    assert.ok(audit.results.every(r=>!r.detalle_json.includes('4111')&&!r.detalle_json.includes('cvv')&&!r.detalle_json.includes('900000')));
+  } finally { cleanup(); }
+});
+
 function setupTestContext(options: {
   even?: boolean;
   paymentMode?: string;
@@ -434,7 +572,7 @@ test('la cola recupera fallos de entrega y archiva cada constancia una sola vez'
   }
 });
 
-test('Integracion: autenticacion, RBAC (401/403) y bloqueo por prerrequisito y cruce horario', async () => {
+test('Integración: autenticación, bloqueo por prerrequisito y matrícula con horarios superpuestos', async () => {
   const { adapter, apiRequest, loginAs, cleanup } = setupTestContext();
   try {
     const unauth = await apiRequest('/api/offerings');
@@ -459,14 +597,14 @@ test('Integracion: autenticacion, RBAC (401/403) y bloqueo por prerrequisito y c
     await adapter.exec(`UPDATE periodos_academicos SET codigo = '2025-I' WHERE id = 2;
       UPDATE bloques_oferta SET paridad_semestre = 'IMPAR' WHERE periodo_id = 2;`);
 
-    // Cruce horario (RF-06 / CA-02): IS-483 A (id 4) Lunes 09:00-11:00 vs IS-481 A (id 6) Lunes 09:30-11:30 -> 422 CRUCE_HORARIO
-    const conflictFail = await apiRequest('/api/enrollments/confirm', {
+    // Los horarios del lunes de estas dos secciones se superponen.
+    const confirmed = await apiRequest('/api/enrollments/confirm', {
       method: 'POST',
       token: studentToken,
-      body: { seccionIds: [4, 6], idempotencyKey: 'key-conflict-test-0001' },
+      body: { seccionIds: [4, 6], idempotencyKey: 'horarios-superpuestos-prototipo' },
     });
-    assert.equal(conflictFail.status, 422);
-    assert.equal(conflictFail.json.code, 'CRUCE_HORARIO');
+    assert.equal(confirmed.status, 201);
+    assert.deepEqual(confirmed.json.receipt.items.map((item: { seccionId: number }) => item.seccionId).sort((a: number, b: number) => a - b), [4, 6]);
   } finally {
     cleanup();
   }
@@ -1062,7 +1200,7 @@ test('Integracion (IT-D1-03): 30 estudiantes compitiendo por 1 sola vacante (1 e
       await adapter
         .prepare(
           `INSERT INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela)
-           VALUES (?, 2, ?, 'Derecho de Matricula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY')`,
+           VALUES (?, 2, ?, 'Derecho de Matricula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY')`,
         )
         .bind(est!.id, `BN-2025-I-LOAD-${i}`)
         .run();
@@ -1172,6 +1310,9 @@ test('Integracion: flujo Izipay Sandbox (orden, firma HMAC, rechazo, incierto, a
   try {
     const tokenOwner = await loginAs('27220890');
     const tokenOther = await loginAs('27220452');
+    assert.equal((await apiRequest('/api/payments/simulator/checkout', {
+      method: 'POST', token: tokenOwner, body: { action: 'start', method: 'YAPE' },
+    })).json.code, 'SIMULADOR_DESHABILITADO');
 
     // 1. Crear orden de pago desde el servidor
     const orderRes = await apiRequest('/api/payments/orders', {
@@ -1309,6 +1450,9 @@ test('Checkout Sandbox: reserva la orden, solicita el token y aprueba solo la tr
     await adapter.exec(`INSERT INTO ordenes_pago
       (order_number, estudiante_id, periodo_id, monto, moneda, ambiente, comercio_id)
       VALUES ('ORD-LEGACY-CHECKOUT-2025-I', 1, 2, 120.00, 'PEN', 'IZIPAY_SANDBOX', '4001834')`);
+    const stale = await apiRequest(checkoutPath, { method: 'POST', token: student, https: true, body: { montoEsperado: 120 } });
+    assert.equal(stale.json.code, 'ESQUELA_ACTUALIZADA');
+    assert.equal(calls.length, 0);
     const failed = await start(student);
     assert.equal(failed.status, 502);
     assert.equal((await me()).json.payment.checkoutEnProceso, false);
@@ -1325,7 +1469,7 @@ test('Checkout Sandbox: reserva la orden, solicita el token y aprueba solo la tr
     assert.match(checkout.config.order.dateTimeTransaction, /^\d{16}$/);
     assert.match(checkout.config.order.orderNumber, /^[A-Z0-9]{5,15}$/);
     assert.deepEqual(call.body, {
-      requestSource: 'ECOMMERCE', merchantCode, orderNumber: checkout.config.order.orderNumber, publicKey: apiKey, amount: '120.00',
+      requestSource: 'ECOMMERCE', merchantCode, orderNumber: checkout.config.order.orderNumber, publicKey: apiKey, amount: '47.00',
     });
     assert.equal(checkout.authorization, 'token-sandbox-sintetico');
     assert.equal(checkout.keyRSA, keyRSA);
@@ -1338,7 +1482,7 @@ test('Checkout Sandbox: reserva la orden, solicita el token y aprueba solo la tr
     const notify = async (code: string, transactionId: string) => {
       const payloadHttp = JSON.stringify({
         code, transactionId,
-        response: { merchant: { merchantCode }, order: [{ orderNumber: call.body.orderNumber, amount: '120.00', currency: 'PEN' }] },
+        response: { merchant: { merchantCode }, order: [{ orderNumber: call.body.orderNumber, amount: '47.00', currency: 'PEN' }] },
       });
       const signature = Buffer.from(await computeHmacSha256Hex(payloadHttp, TEST_IZIPAY_HASH_KEY), 'hex').toString('base64');
       return apiRequest('/api/payments/izipay/result', { method: 'POST', body: { payloadHttp, signature } });

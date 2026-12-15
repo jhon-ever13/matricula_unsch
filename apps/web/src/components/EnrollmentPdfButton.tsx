@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
 import { getStoredToken } from '../api/client.ts';
 
 type Props = { selectedIds?: number[]; disabled?: boolean };
@@ -7,6 +8,16 @@ export function EnrollmentPdfButton({ selectedIds, disabled }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const kind = selectedIds ? 'proforma' : 'ficha';
+  const location = useLocation();
+  const navigate = useNavigate();
+  const started = useRef(false);
+  useEffect(() => {
+    if (kind !== 'ficha' || !location.state?.descargarFicha || started.current) return;
+    started.current = true;
+    navigate(location.pathname, { replace: true, state: null });
+    void download();
+  }, [location, navigate, kind]);
+
   async function download() {
     setBusy(true);
     setError('');

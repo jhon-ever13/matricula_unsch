@@ -1,9 +1,11 @@
+import { PaymentSimulator } from '../components/PaymentSimulator.tsx';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../api/client.ts';
+import { EnrollmentBill } from '../components/EnrollmentBill.tsx';
 import { StudentProcessStepper, UnschShield } from '../components/InstitutionalLayout.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
-import type { IzipayCheckoutSession, PaymentStatus } from '../shared.ts';
+import type { IzipayCheckoutSession } from '../shared.ts';
 
 interface IzipaySdk {
   LoadForm(options: { authorization: string; keyRSA: string; callbackResponse: (result: unknown) => void }): void | Promise<void>;
@@ -37,25 +39,10 @@ function loadIzipaySdk(): Promise<IzipayConstructor> {
 }
 
 export function PaymentsPage() {
-  const { payment, refreshSession } = useAuth();
+  const { payment, receipt, refreshSession } = useAuth();
   const [updating, setUpdating] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
-
-  const handleSimulate = async (estado: PaymentStatus, pasarela?: string) => {
-    setUpdating(true);
-    setFeedback(null);
-    setPaymentError(null);
-    try {
-      await apiClient.simulatePayment(estado, pasarela);
-      await refreshSession();
-      setFeedback(`Estado de pago actualizado a ${estado}.`);
-    } catch (err) {
-      setPaymentError(err instanceof Error ? err.message : 'Error al simular pago.');
-    } finally {
-      setUpdating(false);
-    }
-  };
 
   const consultPayment = async () => {
     setPaymentError(null);
@@ -67,8 +54,9 @@ export function PaymentsPage() {
     setFeedback(null);
     setPaymentError(null);
     try {
+      if (!payment) return;
       const Izipay = await loadIzipaySdk();
-      const { checkout } = await apiClient.startIzipayCheckout();
+      const { checkout } = await apiClient.startIzipayCheckout(payment.monto);
       const form = new Izipay({ config: checkout.config });
       await form.LoadForm({
         authorization: checkout.authorization,
@@ -144,7 +132,7 @@ export function PaymentsPage() {
             <div className="p-3 rounded-lg bg-surface-container-low">
               <span className="text-xs text-text-muted">Importe</span>
               <p className="font-bold text-primary text-lg tabular-nums">
-                S/ {(payment?.monto ?? 120).toFixed(2)}
+                {payment ? `S/ ${payment.monto.toFixed(2)}` : 'Por consultar'}
               </p>
             </div>
             <div className="p-3 rounded-lg bg-surface-container-low">
@@ -155,6 +143,7 @@ export function PaymentsPage() {
             </div>
           </div>
 
+          {payment && !receipt && <EnrollmentBill payment={payment} />}
           {feedback && (
             <div role="status" className="mt-4 p-3 rounded-lg bg-surface-container-low text-text-main text-sm">
               {feedback}
@@ -162,38 +151,11 @@ export function PaymentsPage() {
           )}
           {paymentError && <p role="alert" className="mt-4 text-sm text-state-danger">{paymentError}</p>}
 
-          {payment?.simulacionDisponible ? <div className="mt-6 pt-4 border-t border-surface-border">
-            <p className="font-label-md font-bold text-text-main mb-2">
-              Simulador de Estados de Pago (Pruebas de Reglas Académicas)
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                disabled={updating}
-                onClick={() => handleSimulate('APROBADO')}
-                data-testid="simulate-pay-approved"
-                className="px-4 py-2 rounded-lg bg-state-success hover:opacity-90 text-on-primary text-sm font-bold"
-              >
-                Simular Pago APROBADO
-              </button>
-              <button
-                type="button"
-                disabled={updating}
-                onClick={() => handleSimulate('PENDIENTE')}
-                className="px-4 py-2 rounded-lg bg-unsch-amber hover:opacity-90 text-on-primary text-sm font-bold"
-              >
-                Simular PENDIENTE
-              </button>
-              <button
-                type="button"
-                disabled={updating}
-                onClick={() => handleSimulate('RECHAZADO')}
-                className="px-4 py-2 rounded-lg bg-unsch-alert hover:opacity-90 text-on-primary text-sm font-bold"
-              >
-                Simular RECHAZADO
-              </button>
-            </div>
-          </div> : (
+          {payment?.simulacionDisponible ? (
+            payment.estado === "APROBADO"
+              ? <p role="status" className="mt-4 text-state-success">Pago de prueba aprobado. Ya puedes revisar y confirmar tu matrícula.</p>
+              : <PaymentSimulator amount={payment.monto} onPaid={refreshSession} />
+          ) : (
             <div className="mt-6 flex flex-col items-start gap-3 border-t border-surface-border pt-4">
               {payment?.izipayDisponible && payment.estado !== 'APROBADO' && (
                 <>
@@ -220,10 +182,10 @@ export function PaymentsPage() {
           {payment?.estado === 'APROBADO' && (
             <div className="mt-5 flex justify-end">
               <Link
-                to="/matricula"
+                to={receipt ? '/constancia' : '/matricula'}
                 className="px-5 py-2.5 rounded-lg bg-primary-container hover:bg-granate-hover text-on-primary font-label-md font-bold"
               >
-                Continuar a Matrícula →
+                {receipt ? 'Descargar ficha de matrícula' : 'Revisar y confirmar matrícula →'}
               </Link>
             </div>
           )}

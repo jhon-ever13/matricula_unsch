@@ -904,6 +904,30 @@ function parseLimaWindowTime(value: string): number {
   return limaTime === value.slice(0, 19) ? epoch : NaN;
 }
 
+export async function setWindowEnabledAdmin(
+  db: D1Database,
+  params: { id: number; habilitadaOti: boolean; usuarioId: number; clientIp: string },
+) {
+  const row = await db.prepare('SELECT id FROM ventanas_matricula WHERE id = ?').bind(params.id).first();
+  if (!row) return { ok: false, status: 404, code: 'TURNO_NO_ENCONTRADO', message: 'El turno ya no existe.' } as const;
+  const [update] = await db.batch([
+    db.prepare(`UPDATE ventanas_matricula SET habilitada_oti = ?, updated_at = datetime('now')
+      WHERE id = ? AND (? = 0 OR (
+        julianday(cierre_iso) > julianday('now') AND julianday(inicio_iso) < julianday(cierre_iso)
+        AND EXISTS (SELECT 1 FROM periodos_academicos p WHERE p.id = periodo_id AND p.estado <> 'CERRADO')
+      ))`).bind(params.habilitadaOti ? 1 : 0, params.id, params.habilitadaOti ? 1 : 0),
+    db.prepare(`INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)
+      SELECT ?, ?, 'ventanas_matricula', ?, 'EXITO', ?, ? WHERE changes() = 1`)
+      .bind(params.usuarioId, params.habilitadaOti ? 'ACTIVAR_TURNO' : 'DESACTIVAR_TURNO',
+        String(params.id), JSON.stringify({ habilitadaOti: params.habilitadaOti }), params.clientIp),
+  ]);
+  if (!update?.meta.changes) return {
+    ok: false, status: 409, code: 'TURNO_VENCIDO',
+    message: 'El turno venció o el periodo está cerrado. Revisa las fechas antes de activarlo.',
+  } as const;
+  return { ok: true } as const;
+}
+
 export async function upsertWindowAdmin(
   db: D1Database,
   params: Omit<EnrollmentWindowInput, 'periodoId' | 'cohorte'> & {

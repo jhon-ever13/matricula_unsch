@@ -244,7 +244,7 @@ export function validateCreditLimits(
   return { valid: true, maxCredits, minCredits };
 }
 
-export function detectScheduleConflicts(sections: OfferingSection[]): ScheduleConflict[] {
+export function detectDuplicateCourses(sections: OfferingSection[]): ScheduleConflict[] {
   const conflicts: ScheduleConflict[] = [];
 
   for (let i = 0; i < sections.length; i++) {
@@ -267,39 +267,6 @@ export function detectScheduleConflicts(sections: OfferingSection[]): ScheduleCo
           cursoBNombre: secB.cursoNombre,
           mensaje: `No puedes seleccionar dos secciones del mismo curso (${secA.cursoCodigo} Sec. ${secA.codigoSeccion} y Sec. ${secB.codigoSeccion}).`,
         });
-      }
-
-      let overlapFound = false;
-      for (const hA of secA.horarios) {
-        if (overlapFound) break;
-        const startA = parseTimeToMinutes(hA.horaInicio);
-        const endA = parseTimeToMinutes(hA.horaFin);
-
-        for (const hB of secB.horarios) {
-          if (hA.diaSemana !== hB.diaSemana) continue;
-          const startB = parseTimeToMinutes(hB.horaInicio);
-          const endB = parseTimeToMinutes(hB.horaFin);
-
-          if (startA < endB && startB < endA) {
-            conflicts.push({
-              tipo: 'CRUCE_HORARIO',
-              diaSemana: hA.diaSemana,
-              horaInicio: startA >= startB ? hA.horaInicio : hB.horaInicio,
-              horaFin: endA <= endB ? hA.horaFin : hB.horaFin,
-              seccionAId: secA.id,
-              seccionACodigo: secA.codigoSeccion,
-              cursoACodigo: secA.cursoCodigo,
-              cursoANombre: secA.cursoNombre,
-              seccionBId: secB.id,
-              seccionBCodigo: secB.codigoSeccion,
-              cursoBCodigo: secB.cursoCodigo,
-              cursoBNombre: secB.cursoNombre,
-              mensaje: `Cruce el ${hA.diaSemana} entre ${secA.cursoCodigo} (${hA.horaInicio}-${hA.horaFin}) y ${secB.cursoCodigo} (${hB.horaInicio}-${hB.horaFin}).`,
-            });
-            overlapFound = true;
-            break;
-          }
-        }
       }
     }
   }
@@ -437,7 +404,7 @@ export function evaluateEnrollmentEligibility(params: {
     });
   }
 
-  const conflicts = detectScheduleConflicts(sections);
+  const conflicts = detectDuplicateCourses(sections);
   for (const conflict of conflicts) {
     issues.push({
       code: conflict.tipo,

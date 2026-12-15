@@ -125,6 +125,7 @@ Académico obtiene la malla, serie y ciclo del periodo. Aplica la publicación, 
 
 | Paso | Acción del actor | Reacción del sistema |
 | --- | --- | --- |
+| 0 | Selecciona cursos y pulsa Ir a pagar. | Muestra la esquela de primera profesión y guarda el borrador sin reservar vacantes. El servidor calcula el total con las tarifas de la UNSCH, el perfil y las actas definitivas. |
 | 1 | Elige Pagar con Izipay. | Revalida identidad y periodo. Crea o recupera la orden activa del estudiante y periodo, con referencia única, monto y moneda fijados en el servidor. Una aprobación previa se reutiliza. |
 | 2 | Abre el formulario del proveedor. | El Worker solicita el token de sesión a Izipay desde el backend y entrega a React solo el token y los parámetros autorizados del checkout Sandbox. |
 | 3 | Ingresa datos de prueba y confirma en el checkout de Izipay. | El SDK procesa la prueba. React muestra que el resultado está por verificar y remite al Worker los campos firmados previstos por el proveedor. |
@@ -248,7 +249,7 @@ Matrícula recupera primero los resultados de idempotencia aplicables. Para inte
 
 | Paso | Acción del actor | Reacción del sistema |
 | --- | --- | --- |
-| 1 | Selecciona Ver constancia. | GET /api/enrollments/my-receipt comprueba sesión, titularidad y matrícula confirmada. |
+| 1 | Confirma su matrícula o selecciona Ver constancia. | La confirmación inicia una descarga de la ficha en PDF. GET /api/enrollments/my-receipt comprueba sesión, titularidad y matrícula confirmada. |
 | 2 | Revisa la ficha de matrícula. | Presenta el código de verificación estable, cursos, secciones, horarios y créditos según los datos confirmados. Identifica la ficha como constancia de demostración. |
 | 3 | Elige Descargar ficha de matrícula (PDF) o Imprimir. | GET /api/enrollments/ficha.pdf entrega el PDF del titular con la versión confirmada. Imprimir abre el diálogo del navegador. |
 

@@ -148,6 +148,10 @@ export function PortalLoginPage() {
                 </div>
               ) : (
                 <form onSubmit={handleLogin} className="flex flex-col gap-3.5">
+                  <div className="rounded-lg bg-surface-container-low p-3 text-sm text-on-surface">
+                    <strong>Demostración académica independiente</strong>
+                    <p>Usa solo una cuenta de prueba. No ingreses tu contraseña institucional. Los pagos son simulados.</p>
+                  </div>
                   <div className="flex flex-col gap-1">
                     <label className="text-xs text-on-surface font-semibold" htmlFor="unsch-user">
                       Código / Usuario
@@ -210,7 +214,7 @@ export function PortalLoginPage() {
                     <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                   </button>
 
-                  <p className="text-xs text-text-muted">Demostración académica. Usa una cuenta de prueba.</p>
+
                 </form>
               )}
             </div>

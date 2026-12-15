@@ -75,10 +75,10 @@ INSERT OR IGNORE INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_
 
 -- 11. Pagos de Estudiantes Demo (Periodo 2025-I)
 INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES
-  (1, 2, 'BN-2025-001042', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO',  'SIMULADOR_BN_IZIPAY'),
-  (2, 2, 'BN-2025-000819', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO',  'SIMULADOR_BN_IZIPAY'),
-  (3, 2, 'BN-2025-002310', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'PENDIENTE', 'SIMULADOR_BN_IZIPAY'),
-  (4, 2, 'BN-2025-003011', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO',  'SIMULADOR_BN_IZIPAY');
+  (1, 2, 'BN-2025-001042', 'Derecho de Matrícula Regular Pregrado 2025-I', 47.00, 'APROBADO',  'SIMULADOR_BN_IZIPAY'),
+  (2, 2, 'BN-2025-000819', 'Derecho de Matrícula Regular Pregrado 2025-I', 47.00, 'APROBADO',  'SIMULADOR_BN_IZIPAY'),
+  (3, 2, 'BN-2025-002310', 'Derecho de Matrícula Regular Pregrado 2025-I', 47.00, 'PENDIENTE', 'SIMULADOR_BN_IZIPAY'),
+  (4, 2, 'BN-2025-003011', 'Derecho de Matrícula Regular Pregrado 2025-I', 47.00, 'APROBADO',  'SIMULADOR_BN_IZIPAY');
 
 -- 12. 25 Estudiantes Sinteticos para Pruebas de Carga y Concurrencia k6 (est.carga01 .. est.carga25)
 INSERT OR IGNORE INTO usuarios (id, username, email, password_hash, rol, nombre_completo, activo) VALUES
@@ -147,31 +147,31 @@ INSERT OR IGNORE INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_
   (125, 2, 1, 400, 7, 'REGULAR');
 
 INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES
-  (101, 2, 'BN-2025-90001', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (102, 2, 'BN-2025-90002', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (103, 2, 'BN-2025-90003', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (104, 2, 'BN-2025-90004', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (105, 2, 'BN-2025-90005', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (106, 2, 'BN-2025-90006', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (107, 2, 'BN-2025-90007', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (108, 2, 'BN-2025-90008', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (109, 2, 'BN-2025-90009', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (110, 2, 'BN-2025-90010', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (111, 2, 'BN-2025-90011', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (112, 2, 'BN-2025-90012', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (113, 2, 'BN-2025-90013', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (114, 2, 'BN-2025-90014', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (115, 2, 'BN-2025-90015', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (116, 2, 'BN-2025-90016', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (117, 2, 'BN-2025-90017', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (118, 2, 'BN-2025-90018', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (119, 2, 'BN-2025-90019', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (120, 2, 'BN-2025-90020', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (121, 2, 'BN-2025-90021', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (122, 2, 'BN-2025-90022', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (123, 2, 'BN-2025-90023', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (124, 2, 'BN-2025-90024', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (125, 2, 'BN-2025-90025', 'Derecho de Matrícula 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY');
+  (101, 2, 'BN-2025-90001', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (102, 2, 'BN-2025-90002', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (103, 2, 'BN-2025-90003', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (104, 2, 'BN-2025-90004', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (105, 2, 'BN-2025-90005', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (106, 2, 'BN-2025-90006', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (107, 2, 'BN-2025-90007', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (108, 2, 'BN-2025-90008', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (109, 2, 'BN-2025-90009', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (110, 2, 'BN-2025-90010', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (111, 2, 'BN-2025-90011', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (112, 2, 'BN-2025-90012', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (113, 2, 'BN-2025-90013', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (114, 2, 'BN-2025-90014', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (115, 2, 'BN-2025-90015', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (116, 2, 'BN-2025-90016', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (117, 2, 'BN-2025-90017', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (118, 2, 'BN-2025-90018', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (119, 2, 'BN-2025-90019', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (120, 2, 'BN-2025-90020', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (121, 2, 'BN-2025-90021', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (122, 2, 'BN-2025-90022', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (123, 2, 'BN-2025-90023', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (124, 2, 'BN-2025-90024', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (125, 2, 'BN-2025-90025', 'Derecho de Matrícula 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY');
 
 -- Evento inicial en auditoria
 INSERT INTO auditoria (usuario_id, accion, entidad, entidad_id, resultado, detalle_json, ip_origen)

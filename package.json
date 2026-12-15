@@ -25,6 +25,7 @@
     "cf:d1:seed:local": "npx wrangler d1 execute matricula-unsch-db --local --file=database/seed/0001_seed_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute matricula-unsch-db --local --file=database/seed/0002_seed_estructura_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute matricula-unsch-db --local --file=database/seed/0003_seed_demo_epis.sql --config apps/api/wrangler.jsonc",
     "cf:d1:seed:remote": "npx wrangler d1 execute DB --env staging --remote --file=database/seed/0001_seed_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute DB --env staging --remote --file=database/seed/0002_seed_estructura_unsch.sql --config apps/api/wrangler.jsonc && npx wrangler d1 execute DB --env staging --remote --file=database/seed/0003_seed_demo_epis.sql --config apps/api/wrangler.jsonc",
     "cf:dry-run": "wrangler deploy --env staging --dry-run --outdir .wrangler/ci-dry-run --config apps/api/wrangler.jsonc",
+    "cf:deploy:site": "npm run check:boundaries && npm run typecheck && npm test && npm run build -w @unsch/web -- --outDir ../../.wrangler/site-web && wrangler deploy --env site --config apps/api/wrangler.jsonc --assets .wrangler/site-web",
     "cf:deploy": "npm test && npm run build && npm run cf:d1:migrate:remote && npm run deploy:cf -w @unsch/api"
   },
   "devDependencies": {

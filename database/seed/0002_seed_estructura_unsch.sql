@@ -5133,5 +5133,5 @@ INSERT OR IGNORE INTO perfil_academico_periodo (estudiante_id, periodo_id, plan_
   (5, 2, 9,  400, 7, 'REGULAR'),
   (6, 2, 24, 400, 7, 'REGULAR');
 INSERT OR IGNORE INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela) VALUES
-  (5, 2, 'BN-2025-004001', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
-  (6, 2, 'BN-2025-004002', 'Derecho de Matrícula Regular Pregrado 2025-I', 120.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY');
+  (5, 2, 'BN-2025-004001', 'Derecho de Matrícula Regular Pregrado 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY'),
+  (6, 2, 'BN-2025-004002', 'Derecho de Matrícula Regular Pregrado 2025-I', 47.00, 'APROBADO', 'SIMULADOR_BN_IZIPAY');

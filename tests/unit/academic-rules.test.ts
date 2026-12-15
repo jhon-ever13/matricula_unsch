@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   compareAcademicPeriods,
   cycleToSeries,
-  detectScheduleConflicts,
+  detectDuplicateCourses,
   evaluateEnrollmentEligibility,
   getAllowedSeriesForMax,
   getApprovedCourseIdsFromKardex,
@@ -73,7 +73,7 @@ test('getMaxCreditsForCondition y validateCreditLimits distinguen Regular vs Ter
   assert.equal(validateCreditLimits(13, 'OBSERVADO').valid, false);
 });
 
-test('detectScheduleConflicts permite bloques contiguos y detecta solapamientos reales y curso duplicado', () => {
+test('detectDuplicateCourses admite horarios superpuestos y sigue detectando cursos duplicados', () => {
   const secA = makeSection({
     id: 1,
     cursoId: 4,
@@ -90,7 +90,7 @@ test('detectScheduleConflicts permite bloques contiguos y detecta solapamientos 
       { id: 2, seccionId: 4, diaSemana: 'LUNES', horaInicio: '09:00', horaFin: '11:00', tipoSesion: 'TEORIA', aulaDetalle: 'S-202' },
     ],
   });
-  assert.equal(detectScheduleConflicts([secA, secContigua]).length, 0);
+  assert.equal(detectDuplicateCourses([secA, secContigua]).length, 0);
 
   const secSolapada = makeSection({
     id: 6,
@@ -100,10 +100,7 @@ test('detectScheduleConflicts permite bloques contiguos y detecta solapamientos 
       { id: 3, seccionId: 6, diaSemana: 'LUNES', horaInicio: '09:30', horaFin: '11:30', tipoSesion: 'TEORIA', aulaDetalle: 'S-104' },
     ],
   });
-  const conflicts = detectScheduleConflicts([secContigua, secSolapada]);
-  assert.equal(conflicts.length, 1);
-  assert.equal(conflicts[0]?.tipo, 'CRUCE_HORARIO');
-  assert.equal(conflicts[0]?.diaSemana, 'LUNES');
+  assert.equal(detectDuplicateCourses([secContigua, secSolapada]).length, 0);
 
   const secMismoCurso = makeSection({
     id: 7,
@@ -114,7 +111,7 @@ test('detectScheduleConflicts permite bloques contiguos y detecta solapamientos 
       { id: 4, seccionId: 7, diaSemana: 'VIERNES', horaInicio: '10:00', horaFin: '12:00', tipoSesion: 'TEORIA', aulaDetalle: 'S-105' },
     ],
   });
-  const dupConflicts = detectScheduleConflicts([secSolapada, secMismoCurso]);
+  const dupConflicts = detectDuplicateCourses([secSolapada, secMismoCurso]);
   assert.equal(dupConflicts[0]?.tipo, 'CURSO_DUPLICADO');
 });
 

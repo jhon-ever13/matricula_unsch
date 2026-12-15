@@ -110,6 +110,61 @@
           "* * * * *"
         ]
       }
+    },
+    "site": {
+      "name": "matricula-unsch-site",
+      "vars": {
+        "IZIPAY_MODE": "SIMULATOR"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "matricula-unsch-site",
+          "database_id": "c634dc44-bc0e-4b68-9310-8f997f60e209",
+          "migrations_dir": "../../database/migrations"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "RECEIPT_QUEUE",
+            "queue": "matricula-unsch-site"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "matricula-unsch-site",
+            "max_batch_size": 10,
+            "max_batch_timeout": 3,
+            "max_retries": 4,
+            "retry_delay": 30,
+            "dead_letter_queue": "matricula-unsch-site-dlq"
+          }
+        ]
+      },
+      "r2_buckets": [
+        {
+          "binding": "RECEIPT_ARCHIVE",
+          "bucket_name": "matricula-unsch-site"
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "* * * * *"
+        ]
+      },
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "unsch.site/*",
+          "zone_name": "unsch.site"
+        },
+        {
+          "pattern": "edu.unsch.site",
+          "custom_domain": true
+        }
+      ]
     }
   },
   "queues": {

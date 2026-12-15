@@ -87,6 +87,11 @@ export const apiClient = {
   listEnrollmentWindows: (periodoId: number, signal?: AbortSignal) =>
     requestJson<{ windows: AdminEnrollmentWindow[] }>(`/api/admin/windows?periodoId=${periodoId}`, { signal }),
 
+  setWindowEnabled: (id: number, habilitadaOti: boolean) =>
+    requestJson<{ ok: true }>(`/api/admin/windows/${id}/enabled`, {
+      method: 'PUT', body: JSON.stringify({ habilitadaOti }),
+    }),
+
   saveEnrollmentWindow: (payload: EnrollmentWindowInput) => requestJson<{ ok: true }>('/api/admin/windows', {
     method: 'PUT', body: JSON.stringify(payload),
   }),
@@ -138,8 +143,8 @@ export const apiClient = {
 
   getMyPayment: () => requestJson<{ ok: true; payment: PaymentRecord }>('/api/payments/my-status'),
 
-  startIzipayCheckout: () =>
-    requestJson<{ ok: true; checkout: IzipayCheckoutSession }>('/api/payments/izipay/checkout', { method: 'POST' }),
+  startIzipayCheckout: (montoEsperado: number) =>
+    requestJson<{ ok: true; checkout: IzipayCheckoutSession }>('/api/payments/izipay/checkout', { method: 'POST', body: JSON.stringify({ montoEsperado }) }),
 
   submitIzipayResult: (payload: { payloadHttp: string; signature: string }) =>
     requestJson<{ ok: true }>('/api/payments/izipay/result', {

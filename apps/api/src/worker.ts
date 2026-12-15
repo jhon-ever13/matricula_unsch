@@ -42,6 +42,11 @@ export function createWorkerHandler(getEdgeCache = cloudflareCache) {
   return {
     async fetch(request: Request, env: Env, ctx?: CfExecutionContext): Promise<Response> {
       const url = new URL(request.url);
+      if (url.hostname === 'unsch.site' || (url.hostname === 'edu.unsch.site' && url.protocol === 'http:')) {
+        url.hostname = 'edu.unsch.site';
+        url.protocol = 'https:';
+        return Response.redirect(url.href, 308);
+      }
       if (url.pathname.startsWith('/api/')) {
         const clientIp = request.headers.get('CF-Connecting-IP') ?? request.headers.get('X-Forwarded-For') ?? '127.0.0.1';
         const defer = ctx ? (work: Promise<unknown>) => ctx.waitUntil(work) : undefined;

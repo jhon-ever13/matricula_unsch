@@ -1,3 +1,4 @@
+import { enrollmentFees, totalFees } from './enrollment-fees.ts';
 import type { D1Database } from '../../db/d1-types.ts';
 import type { PaymentRecord, PaymentStatus } from '../../shared.ts';
 import { recordAudit } from '../audit/audit.service.ts';
@@ -69,16 +70,24 @@ export async function getPaymentForStudent(
     .bind(estudianteId, period.id)
     .first<PaymentRow>();
 
-  if (existing) return mapPaymentRow(existing);
+  const tarifas = await enrollmentFees(db, estudianteId, period.id);
+  const amount = totalFees(tarifas);
+  if (existing && (existing.monto === amount || existing.estado === 'APROBADO')) {
+    return { ...mapPaymentRow(existing), tarifas };
+  }
 
   const codigoOp = `BN-${period.codigo}-${String(estudianteId).padStart(6, '0')}`;
   await db
     .prepare(
       `INSERT INTO pagos (estudiante_id, periodo_id, codigo_operacion, concepto, monto, estado, pasarela)
-       VALUES (?, ?, ?, ?, 120.00, 'PENDIENTE', 'SIMULADOR_BN_IZIPAY')
-       ON CONFLICT(estudiante_id, periodo_id) DO NOTHING`,
+       VALUES (?, ?, ?, ?, ?, 'PENDIENTE', 'SIMULADOR_BN_IZIPAY')
+       ON CONFLICT(estudiante_id, periodo_id) DO UPDATE SET monto = excluded.monto, updated_at = datetime('now')
+       WHERE pagos.estado <> 'APROBADO' AND NOT EXISTS (
+         SELECT 1 FROM ordenes_pago o WHERE o.estudiante_id = pagos.estudiante_id AND o.periodo_id = pagos.periodo_id
+           AND o.estado = 'PENDIENTE' AND o.transaccion_id IS NOT NULL
+       )`,
     )
-    .bind(estudianteId, period.id, codigoOp, `Derecho de Matrícula Regular Pregrado ${period.codigo}`)
+    .bind(estudianteId, period.id, codigoOp, `Derecho de Matrícula Regular Pregrado ${period.codigo}`, amount)
     .run();
 
   const created = await db
@@ -96,7 +105,7 @@ export async function getPaymentForStudent(
   if (!created) {
     throw new Error('No se pudo inicializar el registro de pago.');
   }
-  return mapPaymentRow(created);
+  return { ...mapPaymentRow(created), tarifas };
 }
 
 export async function getEnrollmentPaymentStatus(
@@ -259,6 +268,7 @@ export async function createPaymentOrder(
 }> {
   const period = await getActivePeriod(db);
   const payment = await getPaymentForStudent(db, params.estudianteId, period.id);
+  const amount = totalFees(payment.tarifas!);
   const ambiente: 'SIMULATOR' | 'IZIPAY_SANDBOX' =
     (params.mode ?? 'SIMULATOR').toUpperCase() === 'IZIPAY_SANDBOX'
       ? 'IZIPAY_SANDBOX'
@@ -278,10 +288,14 @@ export async function createPaymentOrder(
            AND ambiente = ? AND estado IN ('PENDIENTE', 'APROBADO')
        )`,
     )
-    .bind(orderNumber, params.estudianteId, period.id, payment.monto, ambiente, merchantCode,
+    .bind(orderNumber, params.estudianteId, period.id, amount, ambiente, merchantCode,
       params.estudianteId, period.id, ambiente)
     .run();
 
+  // Una orden aún sin token puede reflejar un nuevo borrador. Nunca cambiar una transacción iniciada.
+  await db.prepare(`UPDATE ordenes_pago SET monto = ? WHERE estudiante_id = ? AND periodo_id = ?
+    AND ambiente = ? AND estado = 'PENDIENTE' AND transaccion_id IS NULL AND firma_verificada = 0 AND monto <> ?`)
+    .bind(amount, params.estudianteId, period.id, ambiente, amount).run();
   const row = await db
     .prepare(`SELECT * FROM ordenes_pago WHERE estudiante_id = ? AND periodo_id = ?
       AND ambiente = ? AND (order_number = ? OR estado IN ('PENDIENTE', 'APROBADO'))
@@ -300,7 +314,7 @@ export async function createPaymentOrder(
       entidad: 'ordenes_pago',
       entidadId: orderNumber,
       resultado: 'EXITO',
-      detalle: { orderNumber, monto: payment.monto, moneda: 'PEN', ambiente },
+      detalle: { orderNumber, monto: amount, moneda: 'PEN', ambiente },
       ipOrigen: params.clientIp,
     });
   }

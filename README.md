@@ -4,13 +4,50 @@ Prototipo funcional del proceso de matrícula universitaria en línea para el cu
 
 > **Nota:** Proyecto académico independiente con datos sintéticos reproducibles y simulador de pagos. No conecta con sistemas oficiales institucionales ni procesa cobros reales.
 
+La entrega del prototipo admite asignaturas con horarios superpuestos y conserva la grilla como referencia. La validación de cruces descrita en los requisitos queda para una siguiente versión.
+
 ---
+
+## Esquela de pago de pregrado
+
+En **Matricularme**, elige los cursos y revisa la esquela. **Ir a pagar** guarda el borrador sin reservar vacantes. Después de la aprobación, pulsa **Revisar y confirmar matrícula**. El sistema vuelve a comprobar importe, turno, requisitos y cupos. Si el total cambió tras el pago, revisa tu selección o consulta a OTI antes de intentar otro pago.
+
+La demostración de primera profesión utiliza las tarifas del [TUPA UNSCH 2026, RCU 020-2026](https://enlinea2.unsch.edu.pe/new_transparencia/wp-content/uploads/2026/02/RCU-N%C2%B0-020-2026-UNSCH-CU-Aprueba-TUPA-UNSCH-2026.pdf#page=47), incluso para el periodo de prueba 2025-I.
+
+| Concepto | Importe | Aplicación |
+| --- | ---: | --- |
+| Matrícula regular | S/ 30.00 | Primera profesión |
+| Autoseguro | S/ 15.00 | Obligatorio |
+| FEDUP | S/ 2.00 | Obligatorio |
+| Examen médico | S/ 30.00 | Ciclo I en el periodo de ingreso |
+| Matrícula extemporánea | S/ 20.00 | Fase extemporánea del periodo |
+| Asignatura repetida | S/ 25.00 | Por cada curso elegido con nota definitiva menor de 11 en el semestre regular anterior del mismo plan, página 51 del PDF |
+| Carné universitario | S/ 17.70 | Página 57 del PDF. Requiere [autorización SIIGE](https://enlinea2.unsch.edu.pe/new_transparencia/carnes-universitarios-unsch/) registrada en `perfil_academico_periodo.carne_autorizado` |
+
+La autorización del carné se registra en la base de datos. El prototipo no consulta el SIIGE. No se aplica recargo por índice bajo al faltar una tarifa verificada. Esta versión no liquida segunda profesión ni otras pensiones especiales. Aplicar la migración 0008 antes de desplegar. No reiniciar una base con matrículas existentes.
+
+## Simulación de pago con tarjeta y Yape
+
+En Pagos, elige Tarjeta o Yape y revisa el monto. El simulador local usa la migración 0009 y sesiones de dos minutos. Cada código de prueba admite una sola operación y tres intentos fallidos. Puedes cancelar e iniciar otra sesión. El importe se verifica en el servidor.
+
+| Método | Datos de prueba |
+| --- | --- |
+| Tarjeta aprobada | 4111 1111 1111 1111 |
+| Tarjeta rechazada | 4000 0000 0000 0002 |
+| Titular, vencimiento y CVV | ALUMNO PRUEBA, 12/30, 123 |
+| Celular Yape aprobado | 900000001 |
+| Celular Yape rechazado | 900000002 |
+| Código Yape | Se genera con Mostrar código de prueba dentro del panel Aprobar compras |
+
+El formulario acepta exclusivamente estos datos sintéticos. No ingreses tarjetas, celulares ni códigos reales. No hay SMS ni conexión con la aplicación Yape. El historial de pagos y la auditoría solo conservan método, importe, resultado y referencia de operación.
+
+La experiencia de código de aprobación sigue la [ayuda oficial de Yape](https://www.yape.com.pe/preguntas-frecuentes/compras-por-internet/como-compro-por-internet-con-yape). El código real se obtiene desde Aprobar compras y cambia cada dos minutos. La integración Izipay Sandbox existente se mantiene separada del simulador. Esta mejora se ha aplicado únicamente en el entorno local.
 
 ## Documentos de matrícula
 
 En **Matricularme**, selecciona al menos una sección y pulsa **Descargar proforma de matrícula (PDF)**. La proforma refleja la selección actual, incluso antes de guardar el borrador. No reserva cupos ni acredita matrícula.
 
-Después de confirmar, abre **Constancia** y pulsa **Descargar ficha de matrícula (PDF)**. La ficha incluye el código de verificación y los datos confirmados. Puedes volver a descargarla durante el periodo vigente. Ambos documentos son de demostración académica.
+Al confirmar, el navegador inicia la descarga de la ficha. Si la bloquea, abre **Constancia** y pulsa **Descargar ficha de matrícula (PDF)**. La ficha incluye el código de verificación y los datos confirmados. Puedes volver a descargarla durante el periodo vigente. Ambos documentos son de demostración académica.
 
 ## Confirmar ciclos pendientes
 
@@ -29,11 +66,23 @@ Solo OTI puede confirmar el ciclo. La acción queda registrada en auditoría y s
 
 ---
 
-## Cuentas de Demostración (Contraseña común: `Unsch2025!`)
+## Acceso al sitio publicado
+
+En el panel local, **Turnos de matrícula** permite editar fechas, desactivar y activar cada turno desde la tabla. Desactivar bloquea nuevas matrículas del grupo y conserva las ya confirmadas. Activar mantiene las fechas, por lo que un turno futuro queda programado. Un turno vencido requiere reprogramar su horario antes de activarlo. Las acciones quedan en auditoría. Esta mejora local todavía no se ha publicado.
+
+El entorno SQLite de este equipo tiene activo **2027-I**. Las fechas académicas provisionales van del 15 de marzo al 16 de julio de 2027. El turno local de demostración está abierto desde el 15 de diciembre de 2026. El historial de 2025-I se conserva y los pagos del nuevo periodo comienzan pendientes.
+
+Para volver a preparar este periodo después de reiniciar las semillas locales, ejecuta `node scripts/set-local-period-2027.mjs`. Este comando solo modifica `database/local.sqlite` y `database/demo-local.sqlite`, con copia previa en `.wrangler/local-backups`. El dominio publicado conserva su periodo.
+
+En [edu.unsch.site](https://edu.unsch.site), usa las contraseñas individuales guardadas en [unsch.site.local.md](unsch.site.local.md). El administrador es `admin.oti`. Copia únicamente la contraseña, sin espacios ni las barras de la tabla.
+
+La contraseña `Unsch2025!` de la siguiente tabla sirve para la base local de desarrollo. Las cuentas del dominio publicado tienen claves diferentes.
+
+## Cuentas de demostración local (contraseña común `Unsch2025!`)
 
 | Usuario / Código | Rol / Condición | Estado de Pago | Uso en Demostración |
 |---|---|---|---|
-| `27220452` | Estudiante regular (máx. 22 cr.) | `APROBADO` | Cruce entre las secciones A de `IS-483` e `IS-481` |
+| `27220452` | Estudiante regular (máx. 22 cr.) | `APROBADO` | Matrícula con horarios superpuestos entre `IS-483` e `IS-481` |
 | `27200108` | Estudiante invicto acreditado (máx. 26 cr.) | `APROBADO` | Límite de créditos ampliado por la política del periodo |
 | `27220890` | Estudiante regular | `PENDIENTE` | Bloqueo por pago pendiente y habilitación mediante simulador en `/pagos` |
 | `admin.oti` | Administrador OTI | N/A | Gestión de cursos/secciones, aumento de vacantes, pagos y auditoría |

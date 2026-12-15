@@ -2,7 +2,23 @@
 
 Matrícula UNSCH utiliza un Worker por entorno, Cloudflare Static Assets para el frontend y D1 para las escrituras transaccionales. La verificación local cubre la carga de las semillas, el inicio de sesión, la oferta, la confirmación y el reintento idempotente.
 
-Usa **staging** para publicar la demostración académica. La operación institucional requiere datos autorizados, la integración de pagos reales y una validación del piloto.
+## Demostración publicada en [edu.unsch.site](https://edu.unsch.site)
+
+El entorno **site** usa el Worker y la base D1 `matricula-unsch-site`, con un dominio personalizado `edu.unsch.site` y una redirección desde `unsch.site/*`. Mantén el registro DNS raíz con proxy activo. El entorno tiene sus propias colas, bucket R2 privado y secreto `JWT_SECRET`. Los pagos son simulados. Las cuentas privadas del sitio tienen contraseñas distintas de las del README. El archivo de acceso local `unsch.site.local.md` está excluido de Git y no se distribuye con los recursos web.
+
+Para actualizar este sitio desde la raíz del repositorio, comprueba la cuenta activa, revisa las migraciones pendientes y publica el entorno **site**.
+
+```powershell
+npx.cmd wrangler whoami
+npx.cmd wrangler d1 migrations list DB --remote --config apps/api/wrangler.jsonc --env site
+npx.cmd wrangler d1 migrations apply DB --remote --config apps/api/wrangler.jsonc --env site
+npm.cmd run cf:deploy:site
+Invoke-RestMethod https://edu.unsch.site/api/health
+```
+
+El comando de publicación compila React en `.wrangler/site-web` y conserva los archivos de desarrollo rápido. No cargues las semillas locales con claves conocidas en el sitio público. Los comandos de producción y de staging trabajan en entornos separados.
+
+Usa **staging** para probar Izipay Sandbox. La operación institucional requiere datos autorizados, la integración de pagos reales y una validación del piloto.
 
 ---
 

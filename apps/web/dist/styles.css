@@ -67,7 +67,6 @@ html, body {
 .block-TEORIA { background: #6b1119; color: #fff; border: 1px solid #4e0c12; }
 .block-PRACTICA, .block-LABORATORIO { background: #eff6ff; color: #1e3a8a; border: 1px solid #2563eb; }
 .block-TALLER { background: #f0fdf4; color: #047857; border: 1px solid #047857; }
-.block-CONFLICT { background: #fef2f2; color: #b91c1c; border: 2px solid #ef4444; }
 
 .receipt-sheet { position: relative; overflow: hidden; }
 .receipt-watermark {

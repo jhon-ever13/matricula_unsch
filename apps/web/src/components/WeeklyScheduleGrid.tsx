@@ -14,10 +14,7 @@ const DAY_LABELS: Record<DayOfWeek, string> = {
 
 const HOURS = Array.from({ length: 14 }, (_, idx) => 7 + idx); // 07:00 .. 20:00
 
-function getSessionClasses(tipo: SessionType, isConflicting: boolean): string {
-  if (isConflicting) {
-    return 'bg-unsch-alert-bg border-2 border-unsch-alert text-state-danger';
-  }
+function getSessionClasses(tipo: SessionType): string {
   if (tipo === 'TEORIA') {
     return 'bg-unsch-granate border border-unsch-granate-dark text-on-primary';
   }
@@ -29,10 +26,8 @@ function getSessionClasses(tipo: SessionType, isConflicting: boolean): string {
 
 export function WeeklyScheduleGrid({
   sections,
-  conflictingSectionIds = new Set<number>(),
 }: {
   sections: Pick<OfferingSection, 'id' | 'cursoCodigo' | 'cursoNombre' | 'codigoSeccion' | 'horarios'>[];
-  conflictingSectionIds?: ReadonlySet<number>;
 }) {
   const blocksByDay = new Map<
     DayOfWeek,
@@ -143,7 +138,6 @@ export function WeeklyScheduleGrid({
                   const eMin = parseTimeToMinutes(block.horaFin);
                   const top = ((sMin - startMinutes) / 60) * rowHeightPx;
                   const height = Math.max(((eMin - sMin) / 60) * rowHeightPx - 2, 24);
-                  const isConflict = conflictingSectionIds.has(block.seccionId);
 
                   return (
                     <div
@@ -151,7 +145,6 @@ export function WeeklyScheduleGrid({
                       style={{ top: `${top}px`, height: `${height}px` }}
                       className={`absolute left-1 right-1 rounded-md px-1.5 py-1 shadow-sm overflow-hidden flex flex-col justify-between ${getSessionClasses(
                         block.tipoSesion,
-                        isConflict,
                       )}`}
                       title={`${block.cursoCodigo} Sec. ${block.codigoSeccion} (${block.horaInicio}-${block.horaFin})`}
                     >

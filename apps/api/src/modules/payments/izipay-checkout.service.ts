@@ -32,7 +32,7 @@ export async function hasPendingIzipayCheckout(env: Env, estudianteId: number, p
 
 export async function startIzipayCheckout(
   env: Env,
-  params: { estudianteId: number; usuarioId: number; clientIp: string; requestUrl: string },
+  params: { estudianteId: number; usuarioId: number; clientIp: string; requestUrl: string; montoEsperado?: number },
 ): Promise<
   | { ok: true; checkout: IzipayCheckoutSession }
   | { ok: false; status: number; code: string; message: string }
@@ -54,16 +54,19 @@ export async function startIzipayCheckout(
     return { ok: false, status: 409, code: 'PAGO_YA_APROBADO', message: 'Tu matrícula ya cuenta con un pago aprobado.' };
   }
 
+  if (params.montoEsperado !== undefined && params.montoEsperado !== order.monto) {
+    return { ok: false, status: 409, code: 'ESQUELA_ACTUALIZADA', message: 'El importe cambió. Consulta el estado del pago y revisa la esquela.' };
+  }
   const now = Date.now();
   const transactionId = crypto.randomUUID().replace(/-/g, '');
   const orderNumber = /^[A-Z0-9]{5,15}$/i.test(order.orderNumber) ? order.orderNumber : newIzipayOrderNumber();
   const claim = await env.DB.prepare(
     `UPDATE ordenes_pago
      SET transaccion_id = ?, checkout_reservado_hasta = ?, comercio_id = ?, order_number = ?, updated_at = datetime('now')
-     WHERE id = ? AND estado = 'PENDIENTE' AND firma_verificada = 0
+     WHERE id = ? AND monto = ? AND estado = 'PENDIENTE' AND firma_verificada = 0
        AND (transaccion_id IS NULL OR checkout_reservado_hasta <= ?)
        AND EXISTS (SELECT 1 FROM periodos_academicos WHERE id = ordenes_pago.periodo_id AND estado = 'ACTIVO')`,
-  ).bind(transactionId, now + reservationMs, credentials.merchantCode, orderNumber, order.id, now).run();
+  ).bind(transactionId, now + reservationMs, credentials.merchantCode, orderNumber, order.id, order.monto, now).run();
   if (!claim.meta.changes) {
     return { ok: false, status: 409, code: 'PAGO_EN_PROCESO', message: 'Consulta el estado de la orden antes de iniciar otro pago.' };
   }

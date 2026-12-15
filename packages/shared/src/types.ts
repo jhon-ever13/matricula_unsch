@@ -226,7 +226,15 @@ export interface StudentProfile {
   kardexHistorial?: StudentApprovedCourse[];
 }
 
+export interface EnrollmentFee {
+  concepto: string;
+  centimos: number;
+  cursoId?: number;
+  enBorrador?: boolean;
+}
+
 export interface PaymentRecord {
+  tarifas?: EnrollmentFee[];
   simulacionDisponible?: boolean;
   izipayDisponible?: boolean;
   checkoutEnProceso?: boolean;
@@ -288,10 +296,7 @@ export interface UserSession {
 }
 
 export interface ScheduleConflict {
-  tipo: 'CRUCE_HORARIO' | 'CURSO_DUPLICADO';
-  diaSemana?: DayOfWeek;
-  horaInicio?: string;
-  horaFin?: string;
+  tipo: 'CURSO_DUPLICADO';
   seccionAId: number;
   seccionACodigo: string;
   cursoACodigo: string;
