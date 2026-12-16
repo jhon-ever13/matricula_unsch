@@ -1,0 +1,16 @@
+{
+  "poblacionReferencia": 12000,
+  "porcentajesLectores": [0.1, 0.5, 1, 2, 4],
+  "segundosPorNivel": 10,
+  "pausaSegundos": 1,
+  "estres": {
+    "porcentajesLectores": [0.01, 0.025, 0.05, 0.1, 0.5, 1, 2, 4],
+    "pausaSegundos": 0
+  },
+  "alumnos": 25,
+  "secciones": [4, 9],
+  "cuposLimitantes": 5,
+  "p95LecturaHitMs": 500,
+  "p95ConfirmacionMs": 2000,
+  "limiteErroresLectura": 0.01
+}

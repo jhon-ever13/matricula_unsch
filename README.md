@@ -120,9 +120,19 @@ npm run build
 # Ejecutar los flujos de navegador con Playwright (Chrome local)
 npm run test:e2e
 
-# Ejecutar prueba de carga y carrera de última vacante con k6 (25 VUs vs 5 cupos)
+# Ejecutar la prueba local de k6 con lecturas por niveles y 25 alumnos por 5 cupos
 npm run test:load
 ```
+
+### Evidencias históricas de k6
+
+Los [resultados del 15 de diciembre de 2026](docs/PRUEBAS_K6.md) incluyen las tablas de ambos perfiles, los controles SQL y las [cuatro evidencias originales y dos extractos de métricas](docs/evidencias-k6/2026-12-15/). Para consultarlas basta abrir las copias HTML descargadas o leer los archivos JSON.
+
+Para una ejecución futura, configura en la sesión local la variable `UNSCH_K6_PASSWORD` con la contraseña de las cuentas sintéticas de la semilla. El escenario publicado lee ese valor del entorno. Mantén la variable fuera del repositorio. Los comandos originales son `npm run test:load` y `npm run test:load -- --estres`.
+
+La prueba requiere el ejecutable `k6` en el PATH. Se inicia un servidor local en un puerto libre y una base SQLite temporal con datos sintéticos. Los [perfiles de concurrencia](tests/load/concurrencia-k6.json) definen cinco niveles de 12 a 480 lectores. En el último se añaden 25 intentos de matrícula. El [escenario de k6](tests/load/matricula-k6.js) mide la latencia por operación y el [lanzador](scripts/run-load-test.mjs) comprueba los cupos y los detalles en SQL. Al terminar, abre `docs/test-results/k6-dashboard.html` en el navegador.
+
+Para explorar la saturación local, ejecuta `npm run test:load -- --estres`. Este perfil añade niveles de 1, 3 y 6 lectores y elimina la pausa entre recorridos. Consume más recursos del equipo durante unos 95 segundos. Su panel queda en `docs/test-results/k6-estres-dashboard.html`. Cada ejecución reemplaza solo los resultados de su perfil.
 
 ---
 

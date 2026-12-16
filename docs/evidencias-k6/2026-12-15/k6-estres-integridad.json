@@ -1,0 +1,128 @@
+{
+  "plan": {
+    "poblacionReferencia": 12000,
+    "porcentajesLectores": [
+      0.01,
+      0.025,
+      0.05,
+      0.1,
+      0.5,
+      1,
+      2,
+      4
+    ],
+    "segundosPorNivel": 10,
+    "pausaSegundos": 0,
+    "alumnos": 25,
+    "secciones": [
+      4,
+      9
+    ],
+    "cuposLimitantes": 5,
+    "p95LecturaHitMs": 500,
+    "p95ConfirmacionMs": 2000,
+    "limiteErroresLectura": 0.01
+  },
+  "counts": {
+    "facultades": 9,
+    "escuelas": 31,
+    "programas": 39,
+    "planes": 39,
+    "cursos": 1768,
+    "planCursos": 2561,
+    "secciones": 197,
+    "usuarios": 32,
+    "estudiantes": 31
+  },
+  "levels": [
+    {
+      "lectores": 1,
+      "consultas": 23562,
+      "lecturasPorSegundo": 2356.2,
+      "portalP95HitMs": 0.52,
+      "ofertaP95HitMs": 1.08,
+      "fallos": 0
+    },
+    {
+      "lectores": 3,
+      "consultas": 38522,
+      "lecturasPorSegundo": 3852.2,
+      "portalP95HitMs": 1.14,
+      "ofertaP95HitMs": 1.57,
+      "fallos": 0
+    },
+    {
+      "lectores": 6,
+      "consultas": 40488,
+      "lecturasPorSegundo": 4048.8,
+      "portalP95HitMs": 2.14,
+      "ofertaP95HitMs": 2.53,
+      "fallos": 0
+    },
+    {
+      "lectores": 12,
+      "consultas": 39694,
+      "lecturasPorSegundo": 3969.4,
+      "portalP95HitMs": 4.54,
+      "ofertaP95HitMs": 4.96,
+      "fallos": 0
+    },
+    {
+      "lectores": 60,
+      "consultas": 43998,
+      "lecturasPorSegundo": 4399.8,
+      "portalP95HitMs": 18.5,
+      "ofertaP95HitMs": 18.75,
+      "fallos": 0
+    },
+    {
+      "lectores": 120,
+      "consultas": 42686,
+      "lecturasPorSegundo": 4268.6,
+      "portalP95HitMs": 38.9,
+      "ofertaP95HitMs": 39.29,
+      "fallos": 0
+    },
+    {
+      "lectores": 240,
+      "consultas": 44282,
+      "lecturasPorSegundo": 4428.2,
+      "portalP95HitMs": 72.4,
+      "ofertaP95HitMs": 72.43,
+      "fallos": 0
+    },
+    {
+      "lectores": 480,
+      "consultas": 45780,
+      "lecturasPorSegundo": 4578,
+      "portalP95HitMs": 127.88,
+      "ofertaP95HitMs": 127.97,
+      "fallos": 0
+    }
+  ],
+  "sql": {
+    "sections": [
+      {
+        "seccion": "IS-483 A",
+        "capacidad": 5,
+        "ocupadas": 5,
+        "disponibles": 0,
+        "detalles": 5,
+        "alumnos": 5
+      },
+      {
+        "seccion": "DE-481 U",
+        "capacidad": 35,
+        "ocupadas": 5,
+        "disponibles": 30,
+        "detalles": 5,
+        "alumnos": 5
+      }
+    ],
+    "confirmed": 5,
+    "duplicates": 0,
+    "invalid": 0,
+    "valid": true
+  },
+  "code": 0
+}

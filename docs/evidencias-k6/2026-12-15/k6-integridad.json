@@ -1,0 +1,101 @@
+{
+  "plan": {
+    "poblacionReferencia": 12000,
+    "porcentajesLectores": [
+      0.1,
+      0.5,
+      1,
+      2,
+      4
+    ],
+    "segundosPorNivel": 10,
+    "pausaSegundos": 1,
+    "alumnos": 25,
+    "secciones": [
+      4,
+      9
+    ],
+    "cuposLimitantes": 5,
+    "p95LecturaHitMs": 500,
+    "p95ConfirmacionMs": 2000,
+    "limiteErroresLectura": 0.01
+  },
+  "counts": {
+    "facultades": 9,
+    "escuelas": 31,
+    "programas": 39,
+    "planes": 39,
+    "cursos": 1768,
+    "planCursos": 2561,
+    "secciones": 197,
+    "usuarios": 32,
+    "estudiantes": 31
+  },
+  "levels": [
+    {
+      "lectores": 12,
+      "consultas": 240,
+      "lecturasPorSegundo": 24,
+      "portalP95HitMs": 2.7,
+      "ofertaP95HitMs": 2.71,
+      "fallos": 0
+    },
+    {
+      "lectores": 60,
+      "consultas": 1200,
+      "lecturasPorSegundo": 120,
+      "portalP95HitMs": 1.37,
+      "ofertaP95HitMs": 1.58,
+      "fallos": 0
+    },
+    {
+      "lectores": 120,
+      "consultas": 2400,
+      "lecturasPorSegundo": 240,
+      "portalP95HitMs": 0.85,
+      "ofertaP95HitMs": 1.25,
+      "fallos": 0
+    },
+    {
+      "lectores": 240,
+      "consultas": 4800,
+      "lecturasPorSegundo": 480,
+      "portalP95HitMs": 0.68,
+      "ofertaP95HitMs": 1.09,
+      "fallos": 0
+    },
+    {
+      "lectores": 480,
+      "consultas": 9600,
+      "lecturasPorSegundo": 960,
+      "portalP95HitMs": 7.16,
+      "ofertaP95HitMs": 7.14,
+      "fallos": 0
+    }
+  ],
+  "sql": {
+    "sections": [
+      {
+        "seccion": "IS-483 A",
+        "capacidad": 5,
+        "ocupadas": 5,
+        "disponibles": 0,
+        "detalles": 5,
+        "alumnos": 5
+      },
+      {
+        "seccion": "DE-481 U",
+        "capacidad": 35,
+        "ocupadas": 5,
+        "disponibles": 30,
+        "detalles": 5,
+        "alumnos": 5
+      }
+    ],
+    "confirmed": 5,
+    "duplicates": 0,
+    "invalid": 0,
+    "valid": true
+  },
+  "code": 0
+}
