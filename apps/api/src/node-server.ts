@@ -144,7 +144,10 @@ export function startNodeServer(options: { port?: number; dbPath?: string } = {}
   });
 
   server.listen(port, '127.0.0.1', () => {
-    console.log(`UNSCH Matricula API/Web escuchando en http://127.0.0.1:${port}`);
+    const address = server.address();
+    if (address && typeof address !== 'string') {
+      console.log(`UNSCH Matricula API/Web escuchando en http://127.0.0.1:${address.port}`);
+    }
   });
 
   return {
